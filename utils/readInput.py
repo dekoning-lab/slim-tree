@@ -172,7 +172,7 @@ class readInput:
                                     '(0.5 N generations unless -b is given); recommended for large N')
         parser.add_argument('--slimmer_start_N', '--slimmer-start-N', type = int, default = None, help = 'SLiMmer engine with ' +
                                     '--slimmer_start scaled: size of the smaller population; must divide -n (default: SLiMmer\'s, the ' +
-                                    'largest such size at or below 10,000)')
+                                    'largest such size at or below 10,000); 1,000 or more is recommended')
         parser.add_argument('--slimmer_start_burnin', '--slimmer-start-burnin', type = float, default = None, help = 'SLiMmer engine ' +
                                     'with --slimmer_start scaled: length of the smaller population\'s run in units of its size ' +
                                     '(default: SLiMmer\'s, max(100, 40/theta), or 20 if neutral)')
