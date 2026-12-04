@@ -99,6 +99,20 @@ optional arguments:
   -t TIME                       maximum Slurm wall time, e.g. 12:00:00 (required with -hpc)
   -M MEMORY                     memory to request per Slurm job, e.g. 16g or 32000M
                                 (optional; omit to use the cluster default)
+
+SLiMmer engine (see Simulation engines below):
+  --engine {slim,slimmer}       simulation engine (default: slim)
+  --slimmer PATH                the slimmer binary (default: slimmer on the PATH)
+  --jobs INT                    branches run at once without -hpc (default: 1)
+  --slimmer_diploid {auto,on,off}
+                                reproduction of diploid individuals (on) or of the 2N copies
+                                (off); auto (default): individuals below N = 1,000
+  --takeover_every INT          generations between checks for fixed changes (default: 1)
+  --slimmer_start {monomorphic,scaled}
+                                how the root starts (default: monomorphic, as with SLiM)
+  --slimmer_start_N INT         scaled start: size of the smaller population
+  --slimmer_start_burnin FLOAT  scaled start: its run, in units of its size
+  --keep_states                 keep the state files of internal branches
 ```
 
 ### Stop codons
@@ -212,6 +226,26 @@ slim-tree my_tree.txt stationary_distributions.csv -n 10000 -c -S --engine slimm
 ```
 
 **Burn-in.** From a monomorphic start, diversity takes about 10 N generations to settle, but mean fitness takes about 4 × 4N/θ generations, much longer than SLiM-Tree's default burn-in at low θ. With `--slimmer_start scaled` the root first runs a smaller population (same θ, ρ and 4Ns) long enough for both, scales it up to N, and then runs a short burn-in at full size; at large N this is far cheaper than a full-size burn-in. It saves time only when the smaller population is smaller than N: the default smaller size is N itself up to N = 10,000, so below that set `--slimmer_start_N` (1,000 or more). It is opt-in, so runs without it behave as before.
+
+**Calibrating the scaled start with several replicate populations.** SLiM-Tree runs one population, so it cannot check convergence by comparing replicates. SLiMmer can do that on its own: `--burnin auto` runs the smaller populations of four or more replicates until their mean log-fitness and diversity, pooled over the replicates, stop changing (within `--burnin-tol`, default 1%). To calibrate, run it once with the root's settings, read how long the smaller population ran, and pass that to SLiM-Tree:
+
+```bash
+slimmer --N 10000 --codons 300 --mu 2.5e-6 --r 2.5e-8 --profiles stationary_distributions.csv \
+        --start scaled --start-N 1000 --burnin auto --replicates 8 --threads 8 --out calibrate
+# calibrate.params.json: start_generations (generations at start_N); divide by start_N
+slim-tree my_tree.txt stationary_distributions.csv -n 10000 --engine slimmer --slimmer_start scaled \
+        --slimmer_start_N 1000 --slimmer_start_burnin <start_generations / 1000>
+```
+
+Use the same `-n`, `-g`, `-v` (or `-m`), `-r` and stationary distributions (`--neutral` for `-N`). The calibration is approximate: SLiMmer computes fitnesses from the stationary distributions with its own defaults (profile assignment and stop handling), not SLiM-Tree's exact fitness table, so treat the length it finds as a guide and round it up.
+
+**Existing options with the engine.** All other options mean what they do with SLiM. A few differ in detail:
+
+- `-b`: with the monomorphic start, the root's burn-in is `-b` × N generations, as with SLiM. With `--slimmer_start scaled`, `-b` × N is the burn-in at full size after the scale-up (default 0.5 N).
+- `-o`: SLiMmer writes its progress to `slimmerRuns/POP.log` for each branch; it does not output sequences every 100 generations.
+- `-c`, `-S`: cheap with the engine (a check of the fixed line, not a scan of every genome); `--takeover_every` thins it further.
+- `-hpc`, `-p`, `-t`, `-M`: one Slurm job per branch; `-d` can set `partition`, `time` and `memory` per branch.
+- `--slimmer_start`, `--slimmer_start_N`, `--slimmer_start_burnin` apply to the root only and cannot be set per branch in `-d`.
 
 **How it runs.** Each branch is one SLiMmer process. The root starts from the ancestral sequence and runs the burn-in plus the root branch; every other branch loads its parent's population from the state file the parent saved, and runs `end − start` generations of its branch. At a split, the daughter's first generation is drawn from the parent population by fitness at the daughter's size, as `setSubpopulationSize` does in HPC mode. SLiM-Tree's local mode draws the founders first (`addSubpopSplit`) and so adds one generation of drift at each split; the engine does not. The fitness table is the one the SLiM scripts use (the fitted profiles, the neutral column and the two stop-model boundary columns), written to `slimmerRuns/fitness_table.csv` and used as given.
 
