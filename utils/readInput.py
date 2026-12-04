@@ -248,6 +248,9 @@ class readInput:
             if (arguments.slimmer_start_N is not None and (arguments.slimmer_start_N < 2 or arguments.population_size % arguments.slimmer_start_N)):
                 print("--slimmer_start_N must be at least 2 and divide the population size (-n). Closing program.", file=sys.stderr)
                 arguments_pass = False
+            elif (arguments.slimmer_start_N is not None and arguments.slimmer_start_N < 1000):
+                print("Warning: --slimmer_start_N below 1,000 leaves the scaled-up population slightly less diverse than " +
+                      "one equilibrated at full size (about 1% at 250-500). 1,000 or more is recommended.", file=sys.stderr)
             if (arguments.jobs < 1 or arguments.takeover_every < 1):
                 print("--jobs and --takeover_every must be at least 1. Closing program.", file=sys.stderr)
                 arguments_pass = False
