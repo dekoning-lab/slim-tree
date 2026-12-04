@@ -75,7 +75,8 @@ optional arguments:
   -G INT                        number of genes (default: 1)
   -C FLOAT                      coding ratio — fraction of genome that is coding (default: 1.0)
   -f FILE                       ancestral sequence FASTA (nucleotides); requires -fd
-  -k INT|all|consensus          sample size per tip; 'all' = entire population,
+  -k INT|all|consensus          sample size per tip, in gene copies (two per individual);
+                                'all' = entire population,
                                 'consensus' = consensus sequence (default: all)
   -sr FLOAT                     split ratio for non-WF models — fraction of parent
                                 population going into first daughter (default: 0.5)
@@ -231,7 +232,7 @@ slim-tree my_tree.txt stationary_distributions.csv -n 10000 -c -S --engine slimm
 
 ```bash
 slimmer --N 10000 --codons 300 --mu 2.5e-6 --r 2.5e-8 --profiles stationary_distributions.csv \
-        --start scaled --start-N 1000 --burnin auto --replicates 8 --threads 8 --out calibrate
+        --start scaled --start-N 1000 --burnin auto --replicates 64 --threads 8 --out calibrate
 # calibrate.params.json: start_generations (generations at start_N); divide by start_N
 slim-tree my_tree.txt stationary_distributions.csv -n 10000 --engine slimmer --slimmer_start scaled \
         --slimmer_start_N 1000 --slimmer_start_burnin <start_generations / 1000>
@@ -239,12 +240,15 @@ slim-tree my_tree.txt stationary_distributions.csv -n 10000 --engine slimmer --s
 
 Use the same `-n`, `-g`, `-v` (or `-m`), `-r` and stationary distributions (`--neutral` for `-N`). The calibration is approximate: SLiMmer computes fitnesses from the stationary distributions with its own defaults (profile assignment and stop handling), not SLiM-Tree's exact fitness table, so treat the length it finds as a guide and round it up.
 
+Read the verdict under `burnin_auto` in `calibrate.params.json` before using the length. `passed` means the change was below the tolerance with 95% confidence. With too few replicates the check cannot resolve the tolerance, and SLiMmer stops at the default length or later and says so; then add replicates or loosen `--burnin-tol` rather than use that length. A trial on ARC (N = 10,000 from 1,000, 300 codons, θ = 0.1, 8 cores): with 8 or 32 replicates at the default 1% tolerance the check could not resolve it. With 64 replicates (109 s) it passed at 800,000 generations, twice the default length, so `--slimmer_start_burnin 800`; with 32 replicates and `--burnin-tol 0.02` (55 s) it passed at the same length. At half the default length mean log-fitness was still changing by −2.4% ± 0.4% between the last two thirds, and at the default length by −0.4% ± 0.4%. Each replicate also runs 0.5 N generations at full size after the check, which is most of the calibration's cost at large N.
+
 **Existing options with the engine.** All other options mean what they do with SLiM. A few differ in detail:
 
 - `-b`: with the monomorphic start, the root's burn-in is `-b` × N generations, as with SLiM. With `--slimmer_start scaled`, `-b` × N is the burn-in at full size after the scale-up (default 0.5 N).
 - `-o`: SLiMmer writes its progress to `slimmerRuns/POP.log` for each branch; it does not output sequences every 100 generations.
 - `-c`, `-S`: cheap with the engine (a check of the fixed line, not a scan of every genome); `--takeover_every` thins it further.
-- `-hpc`, `-p`, `-t`, `-M`: one Slurm job per branch; `-d` can set `partition`, `time` and `memory` per branch.
+- `-hpc`, `-p`, `-t`, `-M`: one Slurm job per branch; `-d` can set `partition`, `time` and `memory` per branch. The job scripts load no modules: they call the slimmer binary and the Python that ran SLiM-Tree by absolute path, so both must sit on a filesystem the compute nodes see and run there as they are. A slimmer built with a module compiler (for example a newer gcc) needs that compiler's libstdc++ at run time; link it in with `-static-libstdc++ -static-libgcc`, or the jobs fail with `GLIBCXX_... not found`. Build with `-march=x86-64-v2` rather than `-march=native` when login and compute nodes differ.
+- `-k`: as with SLiM, a number samples that many gene copies, two per individual, so `-k 4` writes four records per tip.
 - `--slimmer_start`, `--slimmer_start_N`, `--slimmer_start_burnin` apply to the root only and cannot be set per branch in `-d`.
 
 **How it runs.** Each branch is one SLiMmer process. The root starts from the ancestral sequence and runs the burn-in plus the root branch; every other branch loads its parent's population from the state file the parent saved, and runs `end − start` generations of its branch. At a split, the daughter's first generation is drawn from the parent population by fitness at the daughter's size, as `setSubpopulationSize` does in HPC mode. SLiM-Tree's local mode draws the founders first (`addSubpopSplit`) and so adds one generation of drift at each split; the engine does not. The fitness table is the one the SLiM scripts use (the fitted profiles, the neutral column and the two stop-model boundary columns), written to `slimmerRuns/fitness_table.csv` and used as given.
@@ -265,7 +269,7 @@ Use the same `-n`, `-g`, `-v` (or `-m`), `-r` and stationary distributions (`--n
 | `--slimmer_start_burnin x` | Its run, in units of n generations (default: max(100, 40/θ), or 20 if neutral) |
 | `--keep_states` | Keep the state files of internal branches |
 
-With `-hpc`, each branch is one Slurm job that runs SLiMmer, writes its branch's output files and submits its children. With the SLiMmer engine, `-d` accepts every key in the table above except `sr`, with or without `-hpc`, so per-branch mutation rates, matrices, recombination rates, sample sizes and profile shifts also work locally.
+With `-hpc`, each branch is one Slurm job that runs SLiMmer, writes its branch's output files and submits its children. With the SLiMmer engine, `-d` accepts every key in the table under [Branch-specific parameters](#branch-specific-parameters) except `sr`, with or without `-hpc`, so per-branch mutation rates, matrices, recombination rates, sample sizes and profile shifts also work locally.
 
 **Not supported with `--engine slimmer`:** non-WF models (`-w`, `-sr`), the gene stop model (`--stop_model gene`) and backups (`-B`). SLiM-Tree stops with a message if one of them is given.
 
