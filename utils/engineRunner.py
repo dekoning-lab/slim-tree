@@ -8,6 +8,8 @@ from utils import engineOutputs
 
 #Oldest SLiMmer with the options this engine uses (--site-columns, --gens, --takeover-log, state files version 2)
 MIN_SLIMMER_VERSION = (1, 7, 0)
+#--slimmer_start scaled with SLiM-Tree's fitness table needs this version
+MIN_SLIMMER_VERSION_SCALED = (1, 7, 1)
 
 
 #The SLiMmer version as a tuple, or None if the binary cannot be run
@@ -21,14 +23,14 @@ def slimmer_version(binary):
 
 
 #Exit with a clear message unless the binary is a SLiMmer at or above MIN_SLIMMER_VERSION; returns the version string
-def require_slimmer(binary):
+def require_slimmer(binary, minimum = MIN_SLIMMER_VERSION):
     version = slimmer_version(binary)
-    need = ".".join(str(v) for v in MIN_SLIMMER_VERSION)
+    need = ".".join(str(v) for v in minimum)
     if version is None:
         print("--engine slimmer: cannot run \"" + binary + " --version\". Install SLiMmer " + need +
               " or later, or give its path with --slimmer. Exiting.", file=sys.stderr)
         sys.exit(1)
-    if version < MIN_SLIMMER_VERSION:
+    if version < minimum:
         print("--engine slimmer needs SLiMmer " + need + " or later; \"" + binary + "\" is " +
               ".".join(str(v) for v in version) + ". Exiting.", file=sys.stderr)
         sys.exit(1)

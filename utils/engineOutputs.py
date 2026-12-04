@@ -187,8 +187,16 @@ def write_polymorphisms(spec, copies):
 
 
 #The fixed sequence a branch starts from: the parent's saved fixed line, or the root sequence
+#The fixed sequence the branch's takeover log starts from: the parent's saved fixed line, the ancestral sequence for a
+#monomorphic root, and for a scaled-start root (--slimmer_start scaled) the small population's fixed line at scale-up,
+#which SLiMmer records in params.json as lineage_info[0].start_fixed
 def starting_fixed(spec):
     if spec["parent_state"] is None:
+        if spec.get("params_file") and os.path.exists(spec["params_file"]):
+            with open(spec["params_file"]) as f:
+                info = json.load(f).get("lineage_info") or [{}]
+            if info[0].get("start_fixed"):
+                return info[0]["start_fixed"]
         return read_fasta_sequence(spec["ancestral_file"])
     parent = read_state(spec["parent_state"])
     return parent["fixed"] if parent["fixed"] is not None else parent["ancestral"]

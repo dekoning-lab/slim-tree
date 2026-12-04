@@ -205,7 +205,7 @@ The numbers of sites assume that codons are at the stationary distributions in t
 
 ## Simulation engines (`--engine`)
 
-By default (`--engine slim`) SLiM-Tree writes SLiM scripts and runs them in SLiM. With `--engine slimmer` it runs each branch of the tree with SLiMmer, a separate Wright–Fisher simulator for SLiM-Tree's model that stores the population as distinct sequences with counts, which makes large populations affordable. SLiMmer is not part of this repository; the engine needs SLiMmer 1.7.0 or later on the `PATH` or given with `--slimmer`.
+By default (`--engine slim`) SLiM-Tree writes SLiM scripts and runs them in SLiM. With `--engine slimmer` it runs each branch of the tree with SLiMmer, a separate Wright–Fisher simulator for SLiM-Tree's model that stores the population as distinct sequences with counts, which makes large populations affordable. SLiMmer is not part of this repository; the engine needs SLiMmer 1.7.0 or later (1.7.1 or later for `--slimmer_start scaled`) on the `PATH` or given with `--slimmer`.
 
 ```bash
 slim-tree my_tree.txt stationary_distributions.csv -n 10000 -c -S --engine slimmer --slimmer_start scaled --slimmer_start_N 2000 --jobs 4

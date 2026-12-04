@@ -180,6 +180,7 @@ class writeSLiMmer:
             "command": cmd,
             "spec_file": prefix + ".branch.json",
             "log_file": prefix + ".log",
+            "params_file": prefix + ".params.json",
             "state": self.state_file(pop),
             "parent_state": parent_state,
             "ancestral_file": self.ancestral_file,

@@ -128,7 +128,7 @@ class testEngineCommands(unittest.TestCase):
         with open(os.path.join(self.workdir, "tree_parameters.yaml")) as fh:
             text = fh.read()
         self.assertIn("engine: slimmer", text)
-        self.assertIn("slimmer_version: 1.7.0", text)
+        self.assertIn("slimmer_version: 1.7.1", text)
         self.assertEqual(text.count("--save-state"), 7)
 
     def test_table_matches_slim_script(self):
@@ -200,6 +200,17 @@ class testRefusedOptions(unittest.TestCase):
 
 
 class testScaledStart(unittest.TestCase):
+
+    def test_starting_fixed_scaled_root(self):
+        #A scaled-start root replays its takeover log from the fixed line at scale-up (params.json), not the ancestor
+        tmp = tempfile.mkdtemp()
+        anc = os.path.join(tmp, "ancestral.fasta"); params = os.path.join(tmp, "p.params.json")
+        open(anc, "w").write(">ancestral\nATGAAATAA\n")
+        spec = {"parent_state": None, "ancestral_file": anc, "params_file": params}
+        self.assertEqual(engineOutputs.starting_fixed(spec), "ATGAAATAA")
+        json.dump({"lineage_info": [{"start_fixed": "ATGAAGTAA"}]}, open(params, "w"))
+        self.assertEqual(engineOutputs.starting_fixed(spec), "ATGAAGTAA")
+        shutil.rmtree(tmp)
 
     def test_scaled_start_root(self):
         #--slimmer_start scaled adds the scaled start to the root only, and the burn-in at full size becomes 0.5 N
