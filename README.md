@@ -41,7 +41,7 @@ slim-tree my_tree.txt stationary_distributions.csv -s -n 100 -v 2.5e-6
 
 All output is written relative to the input tree file location:
 
-- `slimScripts/` — generated `.slim` scripts (one per population)
+- `slimScripts/` — generated `.slim` scripts (one per population); with `--engine slimmer`, `slimmerRuns/` instead (see [Simulation engines](#simulation-engines---engine))
 - `nuc_FASTA/` — nucleotide FASTA sequences at each tip
 - `aa_FASTA/` — amino acid FASTA sequences at each tip
 - `<tree_name>_parameters.yaml` — record of all parameters used
@@ -188,7 +188,7 @@ B:
 | `sr` | `split_ratio` | Split ratio for non-WF branching |
 | `ps` | `profile_shift` | Shift to a different fitness profile mid-tree |
 
-> **Note:** Fitness profile shifts (`ps`) require `-hpc`. They are not supported in local mode.
+> **Note:** Fitness profile shifts (`ps`) require `-hpc`. They are not supported in local mode, except with `--engine slimmer` (see [Simulation engines](#simulation-engines---engine)).
 
 ## dN/dS output (`-S`)
 
@@ -203,9 +203,36 @@ Each file gives the count, the number of sites and their quotient, in the form `
 
 The numbers of sites assume that codons are at the stationary distributions in the input file. That holds less well after a change of population size, on a branch after a profile shift, or with a mutation matrix (`-m`) that differs from the one implied by the stationary distributions.
 
+## Simulation engines (`--engine`)
+
+By default (`--engine slim`) SLiM-Tree writes SLiM scripts and runs them in SLiM. With `--engine slimmer` it runs each branch of the tree with SLiMmer, a separate Wright–Fisher simulator for SLiM-Tree's model that stores the population as distinct sequences with counts, which makes large populations affordable. SLiMmer is not part of this repository; the engine needs SLiMmer 1.7.0 or later on the `PATH` or given with `--slimmer`.
+
+```bash
+slim-tree my_tree.txt stationary_distributions.csv -n 10000 -c -S --engine slimmer --jobs 4
+```
+
+**How it runs.** Each branch is one SLiMmer process. The root starts from the ancestral sequence and runs the burn-in plus the root branch; every other branch loads its parent's population from the state file the parent saved, and runs `end − start` generations of its branch. At a split, the daughter's first generation is drawn from the parent population by fitness at the daughter's size, as `setSubpopulationSize` does in HPC mode. SLiM-Tree's local mode draws the founders first (`addSubpopSplit`) and so adds one generation of drift at each split; the engine does not. The fitness table is the one the SLiM scripts use (the fitted profiles, the neutral column and the two stop-model boundary columns), written to `slimmerRuns/fitness_table.csv` and used as given.
+
+**Output.** SLiM-Tree writes the usual files (`nuc_FASTA/`, `aa_FASTA/`, `substitutionCountingOutput/`, `selectionCalculationOutput/`, `polymorphicSites/`) in the same formats, from each branch's state file and its log of fixed changes. Substitutions are counted by the same rule as the SLiM scripts: a nucleotide site whose recorded fixed base differs from the base every copy carries, checked every generation (`--takeover_every` thins the checks). `slimmerRuns/` holds the inputs, one `.cmd` file per branch with its command and seed, SLiMmer's logs and the state files of the tips; the state files of internal branches are deleted once their children have run, unless `--keep_states`. The parameters file records the SLiMmer version and every command.
+
+**Options.**
+
+| Option | Description |
+|---|---|
+| `--engine {slim,slimmer}` | Simulation engine (default `slim`) |
+| `--slimmer PATH` | The slimmer binary (default `slimmer` on the `PATH`) |
+| `--jobs J` | Branches run at once without `-hpc` (default 1) |
+| `--slimmer_diploid {auto,on,off}` | Reproduction of diploid individuals as in SLiM (`on`), or of the 2N copies directly (`off`). `auto` (default) uses individuals on branches with N below 1,000, where the two differ measurably, and copies above |
+| `--takeover_every G` | Generations between checks for fixed changes with `-c` or `-S` (default 1) |
+| `--keep_states` | Keep the state files of internal branches |
+
+With `-hpc`, each branch is one Slurm job that runs SLiMmer, writes its branch's output files and submits its children. With the SLiMmer engine, `-d` accepts every key in the table above except `sr`, with or without `-hpc`, so per-branch mutation rates, matrices, recombination rates, sample sizes and profile shifts also work locally.
+
+**Not supported with `--engine slimmer`:** non-WF models (`-w`, `-sr`), the gene stop model (`--stop_model gene`) and backups (`-B`). SLiM-Tree stops with a message if one of them is given.
+
 ## Examples
 
-The `Examples/` directory contains 10 worked examples. Each folder has an input tree and a command showing the flags used. Run any example from inside its folder:
+The `Examples/` directory contains 11 worked examples (Ex_11 uses the SLiMmer engine). Each folder has an input tree and a command showing the flags used. Run any example from inside its folder:
 
 ```bash
 cd Examples/Ex_1_Default_Simulation
@@ -218,4 +245,4 @@ The `DataPostProcessing/` directory contains scripts for downstream analysis of 
 
 ## Testing
 
-Unit tests for the script writers and input handling are in `tests/` (`python -m pytest tests`). `tests/wf_validation/` checks that Wright–Fisher and non-WF simulations reproduce weak-mutation theory for substitution rates and stationary codon distributions; see its README.
+Unit tests for the script writers and input handling are in `tests/` (`python -m pytest tests`). `tests/testSLiMmerEngine.py` tests the SLiMmer engine against a stand-in binary, and against the real one when `SLIMMER` names it. `tests/wf_validation/test_engine_outputs.py` checks the engine's output files against the ones the SLiM scripts write (needs SLiM 5), and `suite.py --engine slimmer` runs the validation suite with SLiMmer. `tests/wf_validation/` checks that Wright–Fisher and non-WF simulations reproduce weak-mutation theory for substitution rates and stationary codon distributions; see its README.
