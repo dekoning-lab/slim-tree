@@ -1,4 +1,4 @@
 # SLiMmer engine (needs SLiMmer 1.7.0 or later; see README, "Simulation engines"). Branch A runs at N = 500 with
 # diploid individuals, the others at N = 2000 with haploid copies; C has a profile shift and D its own mutation rate,
-# which the SLiMmer engine allows without -hpc. Two branches run at once.
-slim-tree ex11_tree.txt stationary_distributions.csv -n 2000 -c -S -P -k 20 -d ex11_branch_parameters.yaml --engine slimmer --jobs 2
+# which the SLiMmer engine allows without -hpc. Two branches run at once. The stationary distributions are Ex_1's.
+slim-tree ex11_tree.txt ../Ex_1_Default_Simulation/stationary_distributions.csv -n 2000 -c -S -P -k 20 -d ex11_branch_parameters.yaml --engine slimmer --jobs 2
