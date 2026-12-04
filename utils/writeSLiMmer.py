@@ -146,6 +146,13 @@ class writeSLiMmer:
         if clade["parent_pop_name"] is None:
             cmd += ["--ancestral", self.ancestral_file]
             parent_state = None
+            #Scaled start (--slimmer_start scaled): a smaller population is equilibrated before the root's generations
+            if sp.get("slimmer_start", "monomorphic") == "scaled":
+                cmd += ["--start", "scaled"]
+                if sp.get("slimmer_start_N") is not None:
+                    cmd += ["--start-N", str(int(sp["slimmer_start_N"]))]
+                if sp.get("slimmer_start_burnin") is not None:
+                    cmd += ["--start-burnin", repr(float(sp["slimmer_start_burnin"]))]
         else:
             parent_state = self.state_file(clade["parent_pop_name"])
             cmd += ["--load-state", parent_state]

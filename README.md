@@ -208,8 +208,10 @@ The numbers of sites assume that codons are at the stationary distributions in t
 By default (`--engine slim`) SLiM-Tree writes SLiM scripts and runs them in SLiM. With `--engine slimmer` it runs each branch of the tree with SLiMmer, a separate Wright–Fisher simulator for SLiM-Tree's model that stores the population as distinct sequences with counts, which makes large populations affordable. SLiMmer is not part of this repository; the engine needs SLiMmer 1.7.0 or later on the `PATH` or given with `--slimmer`.
 
 ```bash
-slim-tree my_tree.txt stationary_distributions.csv -n 10000 -c -S --engine slimmer --jobs 4
+slim-tree my_tree.txt stationary_distributions.csv -n 10000 -c -S --engine slimmer --slimmer_start scaled --jobs 4
 ```
+
+**Burn-in.** From a monomorphic start, diversity takes about 10 N generations to settle, but mean fitness takes about 4 × 4N/θ generations, much longer than SLiM-Tree's default burn-in at low θ. With `--slimmer_start scaled` the root first runs a smaller population (same θ, ρ and 4Ns) long enough for both, scales it up to N, and then runs a short burn-in at full size; at large N this is far cheaper than a full-size burn-in. It is opt-in, so runs without it behave as before.
 
 **How it runs.** Each branch is one SLiMmer process. The root starts from the ancestral sequence and runs the burn-in plus the root branch; every other branch loads its parent's population from the state file the parent saved, and runs `end − start` generations of its branch. At a split, the daughter's first generation is drawn from the parent population by fitness at the daughter's size, as `setSubpopulationSize` does in HPC mode. SLiM-Tree's local mode draws the founders first (`addSubpopSplit`) and so adds one generation of drift at each split; the engine does not. The fitness table is the one the SLiM scripts use (the fitted profiles, the neutral column and the two stop-model boundary columns), written to `slimmerRuns/fitness_table.csv` and used as given.
 
@@ -224,6 +226,9 @@ slim-tree my_tree.txt stationary_distributions.csv -n 10000 -c -S --engine slimm
 | `--jobs J` | Branches run at once without `-hpc` (default 1) |
 | `--slimmer_diploid {auto,on,off}` | Reproduction of diploid individuals as in SLiM (`on`), or of the 2N copies directly (`off`). `auto` (default) uses individuals on branches with N below 1,000, where the two differ measurably, and copies above |
 | `--takeover_every G` | Generations between checks for fixed changes with `-c` or `-S` (default 1) |
+| `--slimmer_start {monomorphic,scaled}` | How the root population starts. `monomorphic` (default): every copy is the ancestral sequence, then the `-b` burn-in, as with SLiM. `scaled`: a smaller population with the same θ, ρ and 4Ns is equilibrated first and scaled up to N, followed by a burn-in of 0.5 N generations at full size unless `-b` is given. Recommended with this engine, especially at large N |
+| `--slimmer_start_N n` | Size of that smaller population; must divide `-n` (default: the largest such size at or below 10,000). Keep it at 1,000 or more |
+| `--slimmer_start_burnin x` | Its run, in units of n generations (default: max(100, 40/θ), or 20 if neutral) |
 | `--keep_states` | Keep the state files of internal branches |
 
 With `-hpc`, each branch is one Slurm job that runs SLiMmer, writes its branch's output files and submits its children. With the SLiMmer engine, `-d` accepts every key in the table above except `sr`, with or without `-hpc`, so per-branch mutation rates, matrices, recombination rates, sample sizes and profile shifts also work locally.

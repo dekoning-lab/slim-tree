@@ -5,7 +5,8 @@ import numpy as np
 from utils import convertTree, nonWFLifeCycle
 
 #Options that only the SLiMmer engine uses
-ENGINE_OPTIONS = ["engine", "slimmer", "jobs", "slimmer_diploid", "takeover_every", "keep_states", "slimmer_run_dir"]
+ENGINE_OPTIONS = ["engine", "slimmer", "jobs", "slimmer_diploid", "takeover_every", "keep_states", "slimmer_run_dir",
+                  "slimmer_start", "slimmer_start_N", "slimmer_start_burnin"]
 
 class readInput:
     def __init__(self):
@@ -164,6 +165,17 @@ class readInput:
                                     'branches whose population size is below 1,000 and reproduces the 2N copies directly above that')
         parser.add_argument('--takeover_every', '--takeover-every', type = int, default = 1, help = 'SLiMmer engine with -c or -S: ' +
                                     'generations between checks for fixed changes (default 1, every generation as with SLiM)')
+        parser.add_argument('--slimmer_start', '--slimmer-start', choices = ['monomorphic', 'scaled'], default = 'monomorphic',
+                                    help = 'SLiMmer engine: how the root population starts. monomorphic (default): every copy is the ' +
+                                    'ancestral sequence, as with SLiM, then the -b burn-in. scaled: a smaller population with the same ' +
+                                    'theta, rho and 4Ns is equilibrated first and scaled up to N, then a short burn-in at full size ' +
+                                    '(0.5 N generations unless -b is given); recommended for large N')
+        parser.add_argument('--slimmer_start_N', '--slimmer-start-N', type = int, default = None, help = 'SLiMmer engine with ' +
+                                    '--slimmer_start scaled: size of the smaller population; must divide -n (default: SLiMmer\'s, the ' +
+                                    'largest such size at or below 10,000)')
+        parser.add_argument('--slimmer_start_burnin', '--slimmer-start-burnin', type = float, default = None, help = 'SLiMmer engine ' +
+                                    'with --slimmer_start scaled: length of the smaller population\'s run in units of its size ' +
+                                    '(default: SLiMmer\'s, max(100, 40/theta), or 20 if neutral)')
         parser.add_argument('--keep_states', '--keep-states', action = 'store_true', default = False, help = 'SLiMmer engine: keep the ' +
                                     'population state files of internal branches (slimmerRuns/) instead of deleting them once used')
 
@@ -229,6 +241,12 @@ class readInput:
             if (refused):
                 print("--engine slimmer does not support " + ", ".join(refused) + ". Use --engine slim for these. Closing program.",
                       file=sys.stderr)
+                arguments_pass = False
+            if (arguments.slimmer_start != "scaled" and (arguments.slimmer_start_N is not None or arguments.slimmer_start_burnin is not None)):
+                print("--slimmer_start_N and --slimmer_start_burnin need --slimmer_start scaled. Closing program.", file=sys.stderr)
+                arguments_pass = False
+            if (arguments.slimmer_start_N is not None and (arguments.slimmer_start_N < 2 or arguments.population_size % arguments.slimmer_start_N)):
+                print("--slimmer_start_N must be at least 2 and divide the population size (-n). Closing program.", file=sys.stderr)
                 arguments_pass = False
             if (arguments.jobs < 1 or arguments.takeover_every < 1):
                 print("--jobs and --takeover_every must be at least 1. Closing program.", file=sys.stderr)
@@ -392,6 +410,13 @@ class readInput:
         
         #Figure out burn in time
         param_dict["burn_in"] = arguments.burn_in_multiplier * arguments.population_size
+
+        #SLiMmer engine with the scaled start: the smaller population is equilibrated first, so the burn-in at full size
+        #defaults to 0.5 N generations unless -b is given
+        if (getattr(arguments, "engine", "slim") == "slimmer" and getattr(arguments, "slimmer_start", "monomorphic") == "scaled"
+                and not any(a == "-b" or a.startswith("--burn_in_multiplier") or (a.startswith("-b") and a[2:].isdigit())
+                            for a in sys.argv[1:])):
+            param_dict["burn_in"] = int(round(0.5 * arguments.population_size))
         del param_dict["burn_in_multiplier"]
       
         #Figure out if jukes_cantor

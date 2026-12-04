@@ -199,6 +199,44 @@ class testRefusedOptions(unittest.TestCase):
             shutil.rmtree(tmp)
 
 
+class testScaledStart(unittest.TestCase):
+
+    def test_scaled_start_root(self):
+        #--slimmer_start scaled adds the scaled start to the root only, and the burn-in at full size becomes 0.5 N
+        #generations unless -b is given
+        tmp = tempfile.mkdtemp()
+        try:
+            for name, extra, root_gens in (("default_b", [], 25 + 0), ("given_b", ["-b", "2"], 100)):
+                workdir = os.path.join(tmp, name)
+                res = run_slimtree(workdir, ["-n", "50", "-g", "30", "--slimmer_start", "scaled", "--slimmer_start_N", "10",
+                                             "--slimmer_start_burnin", "40"] + extra, FAKE)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                specs = specs_of(workdir)
+                for s in specs.values():
+                    cmd = s["command"]
+                    if s["parent_pop_name"] is None:
+                        self.assertEqual(option(cmd, "--start"), "scaled")
+                        self.assertEqual(option(cmd, "--start-N"), "10")
+                        self.assertEqual(option(cmd, "--start-burnin"), "40.0")
+                        self.assertEqual(option(cmd, "--gens"), str(root_gens))   #the tree's root branch has length 0
+                    else:
+                        self.assertIsNone(option(cmd, "--start"))
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_scaled_start_options_checked(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            res = run_slimtree(os.path.join(tmp, "a"), ["-n", "50", "--slimmer_start_N", "10"], FAKE)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("need --slimmer_start scaled", res.stderr)
+            res = run_slimtree(os.path.join(tmp, "b"), ["-n", "50", "--slimmer_start", "scaled", "--slimmer_start_N", "7"], FAKE)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("must be at least 2 and divide", res.stderr)
+        finally:
+            shutil.rmtree(tmp)
+
+
 class testOutputStep(unittest.TestCase):
 
     def test_eidos_float(self):
