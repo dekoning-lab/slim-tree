@@ -57,6 +57,13 @@ class cladeReader:
         
         possible_hpc_changes = list(data_translation.keys()) + list(data_translation.values())
         possible_changes = ['n', 'population_size']
+
+        #SLiMmer engine: every branch is its own run, so every key but the non-WF split ratio may change, with or
+        #without HPC
+        slimmer_engine = self.start_params.get("engine", "slim") == "slimmer"
+        if slimmer_engine:
+            possible_hpc_changes = [k for k in possible_hpc_changes if k not in ("sr", "split_ratio")]
+            possible_changes = possible_hpc_changes
         
         #Recurse through changed branches
         for dat in yaml_data:
@@ -68,7 +75,11 @@ class cladeReader:
                 sys.exit(1)
             
             #Check to make sure no changes are specified that cannot be handled
-            if self.start_params["high_performance_computing"] and len(np.setdiff1d(list(new_dict.keys()), possible_hpc_changes)) != 0:
+            if slimmer_engine and len(np.setdiff1d(list(new_dict.keys()), possible_hpc_changes)) != 0:
+                print("With --engine slimmer only the following parameters may be modified for specific branches:", file=sys.stderr)
+                print(*[v for v in data_translation.values() if v != "split_ratio"], sep = "\n", file=sys.stderr)
+                sys.exit(1)
+            elif self.start_params["high_performance_computing"] and len(np.setdiff1d(list(new_dict.keys()), possible_hpc_changes)) != 0:
                 print("When using slim-tree with HPC only the following parameters may be modified for specific branches:", file=sys.stderr)
                 print(*list(data_translation.values()), sep = "\n", file=sys.stderr)
                 sys.exit(1)
