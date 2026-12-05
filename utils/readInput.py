@@ -26,19 +26,27 @@ class readInput:
         if args.substitutions:
             with open(args.input_tree, 'r') as f:
                 tree_str = f.read()
+            #Total per-site rate of mutation away from a base: -v, or with -m the mean over the four bases (the sum of
+            #the 12 off-diagonal rates divided by 4), which equals -v for the Jukes-Cantor matrix SLiM-Tree writes for -v
             if args.mutation_matrix is not None:
-                mu = float(args.mutation_matrix[0].sum().sum()) / 12
+                mu = float(args.mutation_matrix[0].sum().sum()) / 4
             else:
                 mu = args.mutation_rate
+            calibration = self.param_dict["branch_calibration"]
             #Non-WF branch lengths are in ticks: convert with the effective population size per generation and scale
             #generations to ticks (utils/nonWFLifeCycle.py)
             if self.param_dict["nonWF"]:
                 self.param_dict["input_tree_string"] = convertTree.substitutions_to_generations(
                     tree_str, args.population_size * nonWFLifeCycle.ne_per_generation_ratio(), mu,
-                    ticks_per_generation = nonWFLifeCycle.generation_time())
+                    ticks_per_generation = nonWFLifeCycle.generation_time(), tree_length = args.tree_length,
+                    calibration = calibration)
             else:
                 self.param_dict["input_tree_string"] = convertTree.substitutions_to_generations(
-                    tree_str, args.population_size, mu)
+                    tree_str, args.population_size, mu, tree_length = args.tree_length, calibration = calibration)
+            print("Branch lengths: substitutions per site converted to " + ("ticks" if self.param_dict["nonWF"] else "generations") +
+                  (" with T/mu" if calibration == "descent" else " with the takeover calibration") +
+                  ("" if args.tree_length is None else ", after rescaling the tree to a total length of " +
+                   format(args.tree_length, "g") + " substitutions per site") + ".")
 
         #Say how stop codons are treated (see README, "Stop codons")
         if not self.param_dict["neutral_evolution"]:
@@ -151,7 +159,16 @@ class readInput:
                                     'one functional copy multiplies fitness by 1 - h x s_hom (default 0.5)')
         parser.add_argument('-s', '--substitutions', action='store_true', default=False, help = 'boolean flag to indicate that the input tree ' +
                                     'has branch lengths in substitutions per site; slim-tree will convert them to generations (ticks for non-WF ' +
-                                    'models) using the provided population size and mutation rate before running the simulation')
+                                    'models) before running the simulation. By default each branch of length T becomes T/mu generations, ' +
+                                    'with mu the per-site mutation rate (-v, or the mean rate away from a base with -m), and the ' +
+                                    'branch lengths are used as given')
+        parser.add_argument('--tree_length', '--tree-length', type = float, default = None, help = 'with -s: rescale the ' +
+                                    'branch lengths so that they sum to this total, in substitutions per site, before converting them ' +
+                                    '(default: use the branch lengths as given)')
+        parser.add_argument('--branch_calibration', '--branch-calibration', choices = ['descent', 'takeover'], default = None,
+                                    help = 'with -s: how substitutions per site become generations. descent (default): T/mu, the ' +
+                                    'time for a line of descent to accumulate T substitutions per site. takeover: SLiM-Tree\'s ' +
+                                    'earlier approximation, T x (1 + 4Nv - 10.32 N^2 v^2)/v')
 
 
         #Simulation engine (see README, "Simulation engines")
@@ -254,6 +271,16 @@ class readInput:
             if (arguments.jobs < 1 or arguments.takeover_every < 1):
                 print("--jobs and --takeover_every must be at least 1. Closing program.", file=sys.stderr)
                 arguments_pass = False
+
+        #Options for converting a tree in substitutions per site (-s)
+        if (not getattr(arguments, "substitutions", False) and (getattr(arguments, "tree_length", None) is not None or
+                                                               getattr(arguments, "branch_calibration", None) is not None)):
+            print("--tree_length and --branch_calibration only apply with -s (branch lengths in substitutions per site). " +
+                  "Closing program.", file=sys.stderr)
+            arguments_pass = False
+        if (getattr(arguments, "tree_length", None) is not None and arguments.tree_length <= 0):
+            print("--tree_length must be positive. Closing program.", file=sys.stderr)
+            arguments_pass = False
 
         #Check the stop-model parameters
         if (arguments.stop_penalty < 0):
@@ -424,6 +451,13 @@ class readInput:
       
         #Figure out if jukes_cantor
         param_dict["jukes_cantor"] = arguments.mutation_matrix == None
+
+        #Tree conversion options are kept only with -s; T/mu is the default calibration
+        if (getattr(arguments, "substitutions", False)):
+            param_dict["branch_calibration"] = arguments.branch_calibration or "descent"
+        else:
+            param_dict.pop("tree_length", None)
+            param_dict.pop("branch_calibration", None)
 
         
         return(param_dict)

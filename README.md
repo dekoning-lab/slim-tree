@@ -29,7 +29,7 @@ slim-tree my_tree.txt stationary_distributions.csv
 ```
 
 - `my_tree.txt` — Newick tree with branch lengths **in generations** (**in ticks** for non-WF runs, `-w`; see [Non-WF models](#non-wf-models--w))
-  If your tree has branch lengths in **substitutions per site**, use `-s` to convert automatically: [NEED TO RUN MORE TEST TO MAKE SURE -s WORKS - WORKING ON IT]
+  If your tree has branch lengths in **substitutions per site**, use `-s` to convert them: a branch of length T becomes T/μ generations, with μ = `-v`. The tree's own branch lengths are used unless you give `--tree_length` (see [Trees in substitutions per site](#trees-in-substitutions-per-site--s)).
 - `stationary_distributions.csv` — codon stationary distributions (61 codons × N profiles)
 
 
@@ -62,8 +62,12 @@ optional arguments:
   -fd FILE                      CSV of amino acid fitness values; if omitted, fitnesses are
                                 computed from the stationary distributions
   -s, --substitutions           convert branch lengths from substitutions per site to
-                                generations (ticks for non-WF models) using the provided
-                                -n and -v values
+                                generations (ticks for non-WF models): T/mu by default
+  --tree_length FLOAT           with -s: rescale the branch lengths to sum to this total
+                                (substitutions per site) first; default: as given
+  --branch_calibration {descent,takeover}
+                                with -s: descent (default) uses T/mu; takeover uses the
+                                earlier approximation T(1 + 4Nv - 10.32N^2v^2)/v
   -n INT                        starting population size (default: 100)
   -b INT                        burn-in multiplier × population size (default: 10);
                                 generations, or ticks for non-WF
@@ -115,6 +119,18 @@ SLiMmer engine (see Simulation engines below):
   --slimmer_start_burnin FLOAT  scaled start: its run, in units of its size
   --keep_states                 keep the state files of internal branches
 ```
+
+### Trees in substitutions per site (`-s`)
+
+Without `-s`, branch lengths are generations (ticks for non-WF models). With `-s`, they are expected substitutions per site and SLiM-Tree converts them before the run:
+
+- **Default (`--branch_calibration descent`).** A branch of length T becomes T/μ generations. μ is the per-site mutation rate: `-v`, or with `-m` the mean rate of mutation away from a base (the sum of the 12 off-diagonal entries divided by 4, which equals `-v` for the Jukes–Cantor matrix that `-v` gives). A line of descent accumulates neutral substitutions at μ per generation at any θ, so a neutral sequence sampled after T/μ generations has diverged by T substitutions per site. Population size does not enter.
+- **`--tree_length L`.** Rescales the branch lengths so that they sum to L substitutions per site (the root branch included, if the tree has one), keeping their proportions, then converts as above. Without it the tree's own scale is kept.
+- **`--branch_calibration takeover`.** Uses T × (1 + 4Nv − 10.32N²v²)/v generations instead, the takeover-based approximation that `-s` used before. It approaches T/μ when 4Nv is small, and it is undefined once 1 + 4Nv − 0.645(4Nv)² ≤ 0.
+- **Non-WF models.** Generations are multiplied by the generation time in ticks. The takeover calibration is evaluated at the effective size per generation (8K/11).
+- Every number after a colon is a branch length, including integers and numbers in scientific notation. Support values and internal node names are left alone.
+
+**Change from earlier versions.** `-s` used to rescale every tree so that its branch lengths summed to 30 and then multiply them by (1 + 4Nv − 10.32N²v²)/(3v). Every tree therefore came out with a total length of about 10 substitutions per site, whatever its branch lengths were, and with `-m` the rate used was the mean single-target rate, a third of the rate away. To reproduce that output with `-v`, add `--tree_length 10 --branch_calibration takeover`.
 
 ### Stop codons
 
@@ -173,7 +189,7 @@ SLiMmer engine (see Simulation engines below):
 - *Site profiles:* `tests/wf_validation` (`--model nonWF`) checks that site profiles reproduce their stationary distributions. On SLiM 5.2 with b = 1, all 25 scored checks pass. Without the correction, scaled selection would be 16/11 of what the profiles intend.
 
 **Practical consequences:**
-- **Time units: non-WF branch lengths are in ticks.** All times in a non-WF run are in ticks: branch lengths, the burn-in (`-b` × K ticks) and the `-o` output interval. One generation is (1 + b)/b ticks (2 for b = 1), so a branch of t ticks accrues the neutral divergence of t·b/(1 + b) generations. The default burn-in of 10K ticks is therefore 5K generations. With `-s`, SLiM-Tree converts substitutions to ticks: it evaluates the Wright–Fisher conversion at the effective size per generation (8K/11) and multiplies by the generation time.
+- **Time units: non-WF branch lengths are in ticks.** All times in a non-WF run are in ticks: branch lengths, the burn-in (`-b` × K ticks) and the `-o` output interval. One generation is (1 + b)/b ticks (2 for b = 1), so a branch of t ticks accrues the neutral divergence of t·b/(1 + b) generations. The default burn-in of 10K ticks is therefore 5K generations. With `-s`, SLiM-Tree converts substitutions to ticks: T/μ generations times the generation time; with `--branch_calibration takeover` it evaluates that approximation at the effective size per generation (8K/11) and multiplies by the generation time.
 - **θ.** With the same `-n` and `-v`, non-WF neutral diversity is 8/11 of the Wright–Fisher value.
 - **Run record.** Each run prints these values and records them in `<tree>_parameters.yaml` (`nonWF_*` keys).
 
