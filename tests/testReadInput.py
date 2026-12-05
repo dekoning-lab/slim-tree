@@ -119,6 +119,23 @@ class testReadInput(unittest.TestCase):
             self.assertFalse(self.input_reader.check_arguments(self.arguments))
         self.arguments.null_cost = 1.0
 
+        #Tree conversion options need -s, and the tree length must be positive
+        self.arguments.tree_length = 10.0
+        with redirect_stderr(io.StringIO()) as serr:
+            self.assertFalse(self.input_reader.check_arguments(self.arguments))
+        self.assertIn("only apply with -s", serr.getvalue())
+        self.arguments.substitutions = True
+        self.assertTrue(self.input_reader.check_arguments(self.arguments))
+        self.arguments.tree_length = 0.0
+        with redirect_stderr(io.StringIO()):
+            self.assertFalse(self.input_reader.check_arguments(self.arguments))
+        self.arguments.tree_length = None
+        self.arguments.substitutions = False
+        self.arguments.branch_calibration = "takeover"
+        with redirect_stderr(io.StringIO()):
+            self.assertFalse(self.input_reader.check_arguments(self.arguments))
+        self.arguments.branch_calibration = None
+
         #Test to make sure return is true when arguments good with fasta_file
         self.arguments.fasta_file = "my_fasta.fa"
         return_val = self.input_reader.check_arguments(self.arguments)
@@ -352,6 +369,18 @@ class testReadInput(unittest.TestCase):
         dict_arguments["jukes_cantor"] = False
         dict_arguments["mutation_matrix"] = self.arguments.mutation_matrix
         self.assertTrue(self.input_reader.make_param_dict(self.arguments) == dict_arguments)
+
+        #Tree conversion options: dropped without -s; with -s the calibration defaults to descent (T/mu)
+        self.arguments.tree_length = None
+        self.arguments.branch_calibration = None
+        self.assertNotIn("branch_calibration", self.input_reader.make_param_dict(self.arguments))
+        self.assertNotIn("tree_length", self.input_reader.make_param_dict(self.arguments))
+        self.arguments.substitutions = True
+        param_dict = self.input_reader.make_param_dict(self.arguments)
+        self.assertEqual(param_dict["branch_calibration"], "descent")
+        self.assertIsNone(param_dict["tree_length"])
+        self.arguments.branch_calibration = "takeover"
+        self.assertEqual(self.input_reader.make_param_dict(self.arguments)["branch_calibration"], "takeover")
         
         
         
