@@ -59,6 +59,11 @@ def generate(workdir, *, N, mu, codons, recombination, measure_gens, equil_gens,
     if not neutral:
         args += os.environ.get("WFV_SLIMTREE_ARGS", "").split()
     args += list(extra_args)
+    # WFV_ENGINE=slimmer runs the root branch with the SLiMmer engine (binary from WFV_SLIMMER, default `slimmer`)
+    # instead of SLiM; SLiMmer's --observer writes the same observer samples
+    engine = os.environ.get("WFV_ENGINE", "slim")
+    if engine == "slimmer":
+        args += ["--engine", "slimmer", "--slimmer", os.environ.get("WFV_SLIMMER", "slimmer")]
 
     random.seed(seed)
     np.random.seed(seed % (2 ** 32))
@@ -78,10 +83,18 @@ def generate(workdir, *, N, mu, codons, recombination, measure_gens, equil_gens,
             clades = utils.cladeReader.cladeReader(params)
             clade_list = clades.get_clade_dict_list()
             redo = clades.redo_random
-        st.write_slim_code(clade_list, params)
+        if engine == "slimmer":
+            specs = utils.writeSLiMmer.writeSLiMmer(params).write_branches(clade_list)
+        else:
+            st.write_slim_code(clade_list, params)
     finally:
         os.chdir(old_cwd)
         sys.argv = old_argv
+
+    if engine == "slimmer":
+        return generate_slimmer(workdir, params, specs, N=N, mu=mu, codons=codons, recombination=recombination,
+                                measure_gens=measure_gens, equil_gens=equil_gens, sample_interval=sample_interval,
+                                seed=seed, neutral=neutral, args=args)
 
     script = params["filenames"][0] + "_p1.slim"
     samples = os.path.join(workdir, "observer_samples.tsv")
@@ -118,6 +131,62 @@ def generate(workdir, *, N, mu, codons, recombination, measure_gens, equil_gens,
     with open(os.path.join(workdir, "run_info.json"), "w") as fh:
         json.dump(info, fh, indent=1)
     return script, info
+
+
+def generate_slimmer(workdir, params, specs, *, N, mu, codons, recombination, measure_gens, equil_gens, sample_interval,
+                     seed, neutral, args):
+    """SLiMmer engine: the root branch's run (the whole burn-in, where measurements are taken) with --observer."""
+    root = next(s for s in specs if s["parent_pop_name"] is None)
+    profiles = None
+    if not neutral:
+        profiles = {aa: [float(x) for x in vals] for aa, vals in params["fitness_profiles"].items()}
+    info = {
+        "N": N, "mu": mu, "codons": codons, "recombination": recombination, "neutral": neutral, "nonWF": False,
+        "equil_gens": equil_gens, "measure_gens": measure_gens, "sample_interval": sample_interval,
+        "seed": seed, "args": args, "script": root["spec_file"], "samples": os.path.join(workdir, "observer_samples.tsv"),
+        "ancestral_codons": [int(c) for c in params["ancestral_sequence"]],
+        "profile_nums": [int(p) for p in params["fitness_profile_nums"]],
+        "coding_seqs": np.asarray(params["coding_seqs"]).reshape(-1, 2).tolist(),
+        "stop_model": None if neutral else params["stop_model"],
+        "stop_penalty": None if neutral else params["stop_penalty"],
+        "fitness_profiles": profiles, "selection_scale": 1.0, "offspring_per_tick": 1,
+        "engine": "slimmer", "root_spec": root,
+    }
+    with open(os.path.join(workdir, "run_info.json"), "w") as fh:
+        json.dump(info, fh, indent=1)
+    return root["spec_file"], info
+
+
+def run_slimmer(info, workdir, timeout=None):
+    """Run the root branch with SLiMmer, keep the observer samples from equil_gens on (as the SLiM observer does), and
+    write SLiM-Tree's output files for it. Returns the seconds taken."""
+    import utils.engineOutputs
+    t = time.time()
+    spec = info["root_spec"]
+    binary = spec["command"][0]
+    version = subprocess.run([binary, "--version"], capture_output=True, text=True).stdout.strip()
+    path = shutil.which(binary) or binary
+    with open(path, "rb") as fh:
+        digest = hashlib.sha256(fh.read()).hexdigest()
+    with open(os.path.join(workdir, "slim_version.txt"), "w") as fh:
+        fh.write(path + "\n" + version + " (sha256 " + digest[:16] + ")\n")
+    cmd = spec["command"] + ["--observer", str(info["sample_interval"])]
+    res = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, timeout=timeout)
+    with open(os.path.join(workdir, "slim_stdout.txt"), "w") as fh:
+        fh.write(res.stdout)
+    with open(os.path.join(workdir, "slim_stderr.txt"), "w") as fh:
+        fh.write(res.stderr)
+    if res.returncode != 0:
+        raise RuntimeError(f"SLiMmer failed ({res.returncode}): {res.stderr[-2000:]}")
+    t0, t1 = info["equil_gens"], info["equil_gens"] + info["measure_gens"]
+    prefix = spec["spec_file"][:-len(".branch.json")]
+    with open(prefix + "_lin0.observer.tsv") as src, open(info["samples"], "w") as dst:
+        for line in src:
+            tick = int(line.split("\t", 1)[0])
+            if t0 <= tick <= t1 and (tick - t0) % info["sample_interval"] == 0:
+                dst.write(line)
+    utils.engineOutputs.write_branch_outputs(spec)
+    return time.time() - t
 
 
 def run_slim(script, workdir, timeout=None):
@@ -236,7 +305,7 @@ def replicate(job):
     job = dict(job)
     workdir = os.path.abspath(job.pop("workdir"))
     script, info = generate(workdir, **job)
-    secs = run_slim(script, workdir)
+    secs = run_slimmer(info, workdir) if info.get("engine") == "slimmer" else run_slim(script, workdir)
     res = parse(info)
     res["info"] = {k: v for k, v in info.items() if k not in ("ancestral_codons",)}
     res["slim_seconds"] = secs

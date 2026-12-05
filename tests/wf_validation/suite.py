@@ -353,7 +353,15 @@ def main(argv=None):
     ap.add_argument("--only", nargs="*", default=None, help="subset of: neutral_mode flat_profiles site_profiles stop_control selection_output")
     ap.add_argument("--slimtree-args", default="", help="extra slim-tree arguments for every non-neutral replicate")
     ap.add_argument("--model", choices=("WF", "nonWF"), default="WF", help="Wright-Fisher (default) or SLiM-Tree's non-WF model")
+    ap.add_argument("--engine", choices=("slim", "slimmer"), default="slim", help="simulation engine; slimmer runs the root branch "
+                    "with SLiMmer (Wright-Fisher only) and records its --observer samples")
+    ap.add_argument("--slimmer", default=os.environ.get("WFV_SLIMMER", "slimmer"), help="slimmer binary for --engine slimmer")
     a = ap.parse_args(argv)
+    if a.engine == "slimmer":
+        if a.model != "WF":
+            sys.exit("--engine slimmer runs Wright-Fisher models only")
+        os.environ["WFV_ENGINE"] = "slimmer"
+        os.environ["WFV_SLIMMER"] = os.path.abspath(a.slimmer) if os.path.exists(a.slimmer) else a.slimmer
     if a.theta > 0.01 + 1e-12:
         sys.exit("theta must be <= 0.01: the theory assumes weak mutation")
     if 1.0 / (a.bootstrap + 1) >= P_MIN:

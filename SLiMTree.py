@@ -1,7 +1,7 @@
 #Program to take in a tree in Newick file and output SLiM code to run a simulation from that tree
 
 import utils
-import os, sys
+import os, sys, shlex, yaml
 
 class SLiMTree:
 
@@ -21,6 +21,11 @@ class SLiMTree:
             clade_dict_list = clades.get_clade_dict_list()
             run_random_process = clades.redo_random
                         
+
+        #SLiMmer engine: one SLiMmer run per branch (utils/writeSLiMmer.py, utils/engineRunner.py)
+        if(start_params.get("engine", "slim") == "slimmer"):
+            self.run_slimmer_engine(clade_dict_list, start_params)
+            return
 
         #Write and run the slim code
         self.write_slim_code(clade_dict_list, start_params)
@@ -127,6 +132,30 @@ class SLiMTree:
 
 
   
+    #Write the SLiMmer inputs and commands, record them in the parameters file, then run the branches (or submit the
+    #root's Slurm job with -hpc)
+    def run_slimmer_engine(self, clade_dict_list, start_params):
+        minimum = (utils.engineRunner.MIN_SLIMMER_VERSION_SCALED if start_params.get("slimmer_start") == "scaled"
+                   else utils.engineRunner.MIN_SLIMMER_VERSION)
+        version = utils.engineRunner.require_slimmer(start_params["slimmer"], minimum)
+        specs = utils.writeSLiMmer.writeSLiMmer(start_params).write_branches(clade_dict_list)
+
+        parameter_file = start_params["filenames"][1] + "_parameters.yaml"
+        with open(parameter_file) as f:
+            recorded = yaml.safe_load(f) or {}
+        recorded["slimmer_version"] = version
+        recorded["slimmer_commands"] = {s["pop_name"] + " (" + s["clade_name"] + ")": " ".join(shlex.quote(a) for a in s["command"])
+                                        for s in specs}
+        with open(parameter_file, "w") as f:
+            yaml.dump(recorded, f)
+
+        if(start_params["high_performance_computing"]):
+            root_script = utils.engineRunner.write_hpc(specs, os.path.dirname(os.path.abspath(__file__)))
+            os.system("sbatch \"" + root_script + "\"")
+        else:
+            utils.engineRunner.run_local(specs, start_params["jobs"], start_params["output_gens"])
+
+
     #Using the dictionary of the data from the clades, write slim code to represent the phylogeny
     def write_slim_code (self, clade_dict_list, start_params):
 

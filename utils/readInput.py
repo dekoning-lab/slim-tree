@@ -4,6 +4,10 @@ import argparse, sys, os, yaml, pandas, copy, shutil
 import numpy as np
 from utils import convertTree, nonWFLifeCycle
 
+#Options that only the SLiMmer engine uses
+ENGINE_OPTIONS = ["engine", "slimmer", "jobs", "slimmer_diploid", "takeover_every", "keep_states", "slimmer_run_dir",
+                  "slimmer_start", "slimmer_start_N", "slimmer_start_burnin"]
+
 class readInput:
     def __init__(self):
         pass
@@ -16,6 +20,8 @@ class readInput:
             
         self.param_dict = self.make_param_dict(args)
         self.param_dict["filenames"] = self.process_filenames(args.input_tree, args.backup, args.high_performance_computing, args.calculate_selection, args.count_subs, args.polymorphisms)
+        if (args.engine == "slimmer"):
+            self.param_dict["slimmer_run_dir"] = self.make_slimmer_run_dir(args.input_tree)
 
         if args.substitutions:
             with open(args.input_tree, 'r') as f:
@@ -148,6 +154,32 @@ class readInput:
                                     'models) using the provided population size and mutation rate before running the simulation')
 
 
+        #Simulation engine (see README, "Simulation engines")
+        parser.add_argument('--engine', choices = ['slim', 'slimmer'], default = 'slim', help = 'simulation engine: slim (default) ' +
+                                    'writes and runs SLiM scripts; slimmer runs each branch as one SLiMmer process (Wright-Fisher only)')
+        parser.add_argument('--slimmer', type = str, default = 'slimmer', help = 'SLiMmer engine: path of the slimmer binary ' +
+                                    '(default: slimmer on the PATH)')
+        parser.add_argument('--jobs', type = int, default = 1, help = 'SLiMmer engine: branches run at once without HPC, default = 1')
+        parser.add_argument('--slimmer_diploid', '--slimmer-diploid', choices = ['auto', 'on', 'off'], default = 'auto',
+                                    help = 'SLiMmer engine: individual-level (diploid) reproduction as in SLiM: auto (default) uses it on ' +
+                                    'branches whose population size is below 1,000 and reproduces the 2N copies directly above that')
+        parser.add_argument('--takeover_every', '--takeover-every', type = int, default = 1, help = 'SLiMmer engine with -c or -S: ' +
+                                    'generations between checks for fixed changes (default 1, every generation as with SLiM)')
+        parser.add_argument('--slimmer_start', '--slimmer-start', choices = ['monomorphic', 'scaled'], default = 'monomorphic',
+                                    help = 'SLiMmer engine: how the root population starts. monomorphic (default): every copy is the ' +
+                                    'ancestral sequence, as with SLiM, then the -b burn-in. scaled: a smaller population with the same ' +
+                                    'theta, rho and 4Ns is equilibrated first and scaled up to N, then a short burn-in at full size ' +
+                                    '(0.5 N generations unless -b is given); recommended for large N')
+        parser.add_argument('--slimmer_start_N', '--slimmer-start-N', type = int, default = None, help = 'SLiMmer engine with ' +
+                                    '--slimmer_start scaled: size of the smaller population; must divide -n (default: SLiMmer\'s, the ' +
+                                    'largest such size at or below 10,000); 1,000 or more is recommended')
+        parser.add_argument('--slimmer_start_burnin', '--slimmer-start-burnin', type = float, default = None, help = 'SLiMmer engine ' +
+                                    'with --slimmer_start scaled: length of the smaller population\'s run in units of its size ' +
+                                    '(default: SLiMmer\'s, max(100, 40/theta), or 20 if neutral)')
+        parser.add_argument('--keep_states', '--keep-states', action = 'store_true', default = False, help = 'SLiMmer engine: keep the ' +
+                                    'population state files of internal branches (slimmerRuns/) instead of deleting them once used')
+
+
         #Get arguments from user
         arguments = parser.parse_args()
         
@@ -194,6 +226,34 @@ class readInput:
         if (hpc and (arguments.partition == None or arguments.time == None)):
             print("When using high performance computing, partition and time data must be provided. Closing program.", file=sys.stderr)
             arguments_pass = False
+
+        #Options the SLiMmer engine does not support
+        if (getattr(arguments, "engine", "slim") == "slimmer"):
+            refused = []
+            if (arguments.nonWF):
+                refused.append("-w (non-WF models)")
+            if (any(a == "-sr" or a.startswith("--split_ratio") or a.startswith("-sr=") for a in sys.argv[1:])):
+                refused.append("-sr (non-WF split ratio)")
+            if (arguments.stop_model == "gene"):
+                refused.append("--stop_model gene")
+            if (arguments.backup):
+                refused.append("-B (backups)")
+            if (refused):
+                print("--engine slimmer does not support " + ", ".join(refused) + ". Use --engine slim for these. Closing program.",
+                      file=sys.stderr)
+                arguments_pass = False
+            if (arguments.slimmer_start != "scaled" and (arguments.slimmer_start_N is not None or arguments.slimmer_start_burnin is not None)):
+                print("--slimmer_start_N and --slimmer_start_burnin need --slimmer_start scaled. Closing program.", file=sys.stderr)
+                arguments_pass = False
+            if (arguments.slimmer_start_N is not None and (arguments.slimmer_start_N < 2 or arguments.population_size % arguments.slimmer_start_N)):
+                print("--slimmer_start_N must be at least 2 and divide the population size (-n). Closing program.", file=sys.stderr)
+                arguments_pass = False
+            elif (arguments.slimmer_start_N is not None and arguments.slimmer_start_N < 1000):
+                print("Warning: --slimmer_start_N below 1,000 leaves the scaled-up population slightly less diverse than " +
+                      "one equilibrated at full size (about 1% at 250-500). 1,000 or more is recommended.", file=sys.stderr)
+            if (arguments.jobs < 1 or arguments.takeover_every < 1):
+                print("--jobs and --takeover_every must be at least 1. Closing program.", file=sys.stderr)
+                arguments_pass = False
 
         #Check the stop-model parameters
         if (arguments.stop_penalty < 0):
@@ -334,6 +394,17 @@ class readInput:
     
     
     
+    #SLiMmer engine: the folder for its input files, commands, state files and logs (slimmerRuns, beside slimScripts)
+    def make_slimmer_run_dir(self, tree_name):
+        output_file_start = os.getcwd() + '/' + os.path.splitext(os.path.basename(tree_name))[0]
+        run_dir = "/".join(output_file_start.split('/')[:-1]) + "/slimmerRuns"
+        if (os.path.isdir(run_dir)):
+            shutil.rmtree(run_dir)
+            print("using the same slimmerRuns folder", file=sys.stderr)
+        os.mkdir(run_dir)
+        return run_dir
+
+
     #Read through user input and process into a dictionary of starting parameters
     def make_param_dict(self, arguments):
     
@@ -342,6 +413,13 @@ class readInput:
         
         #Figure out burn in time
         param_dict["burn_in"] = arguments.burn_in_multiplier * arguments.population_size
+
+        #SLiMmer engine with the scaled start: the smaller population is equilibrated first, so the burn-in at full size
+        #defaults to 0.5 N generations unless -b is given
+        if (getattr(arguments, "engine", "slim") == "slimmer" and getattr(arguments, "slimmer_start", "monomorphic") == "scaled"
+                and not any(a == "-b" or a.startswith("--burn_in_multiplier") or (a.startswith("-b") and a[2:].isdigit())
+                            for a in sys.argv[1:])):
+            param_dict["burn_in"] = int(round(0.5 * arguments.population_size))
         del param_dict["burn_in_multiplier"]
       
         #Figure out if jukes_cantor
@@ -380,6 +458,11 @@ class readInput:
                 param_dict_dump["nonWF_selection_scale"] = nonWFLifeCycle.selection_scale()
             if (param_dict_dump["jukes_cantor"]):
                 param_dict_dump["nonWF_theta_per_generation"] = param_dict_dump["theta"] * nonWFLifeCycle.ne_per_generation_ratio()
+
+        #Engine options are recorded only when the SLiMmer engine is used
+        if (param_dict_dump.get("engine", "slim") == "slim"):
+            for key in ENGINE_OPTIONS:
+                param_dict_dump.pop(key, None)
 
         #Remove filenames from data for datafile
         param_dict_dump.pop("filenames")

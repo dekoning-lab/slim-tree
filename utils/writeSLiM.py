@@ -9,7 +9,7 @@
 
 import random, csv, os, pandas, sys
 import numpy as np
-from utils import nonWFLifeCycle, calculateSelectionDenominators
+from utils import nonWFLifeCycle, calculateSelectionDenominators, fitnessTable
 
 #Base class from which other classes inherit
 class writeSLiM:
@@ -145,13 +145,9 @@ class writeSLiM:
             #Fitness values are looked up in one flat table: FIT_TABLE[aa_index * N_PROF + profile]. With the site stop model
             #(the default) two extra profiles, the last two columns, score each gene's start codon (ATG optimal) and terminal
             #stop codon (any stop optimal); every other state at those sites costs the stop penalty (stop_penalty_delta)
-            aa_letters = list(fitness_profiles.keys())
-            columns = {aa: [float(v) for v in fitness_profiles[aa]] for aa in aa_letters}
-            if (self.stop_model() == "site"):
-                delta = self.stop_penalty_delta()
-                for aa in aa_letters:
-                    columns[aa] = columns[aa] + [1.0 if aa == "M" else 1.0 - delta, 1.0 if aa == "X" else 1.0 - delta]
-            fit_table = [v for aa in aa_letters for v in columns[aa]]
+            #(utils/fitnessTable.py builds the table; the SLiMmer engine writes the same one)
+            aa_letters, columns = fitnessTable.fitness_columns(self.start_params)
+            fit_table = fitnessTable.flat_table(aa_letters, columns)
             set_up_fitness += ("\n\tdefineConstant(\"AA_LETTERS\", c(" + ", ".join("\"" + aa + "\"" for aa in aa_letters) + "));" +
                             "\n\tdefineConstant(\"N_PROF\", " + str(len(columns[aa_letters[0]])) + ");" +
                             "\n\tdefineConstant(\"FIT_TABLE\", c(" + ", ".join(repr(v) for v in fit_table) + "));\n")
@@ -277,12 +273,12 @@ class writeSLiM:
 
     #Stop model and penalty (see utils/findFitness.apply_stop_model and README "Stop codons")
     def stop_model(self):
-        return self.start_params.get("stop_model", "site")
+        return fitnessTable.stop_model(self.start_params)
 
     #Per-copy log-fitness gap of the site stop model: S_stop / (4 N_ref - 2), with N_ref the population size the
     #profiles were fitted at (the same convention as calculateFitnesses.ratio_func)
     def stop_penalty_delta(self):
-        return float(self.start_params.get("stop_penalty", 100.0)) / (4.0 * self.start_params["population_size"] - 2.0)
+        return fitnessTable.stop_penalty_delta(self.start_params)
 
     #Eidos constants for fitness (written inside setup_fitness). Per gene: GENE_STARTS/GENE_ENDS (codon indices of its
     #start and terminal stop codon). Site stop model: those codons use the two boundary profiles (the last two columns of
