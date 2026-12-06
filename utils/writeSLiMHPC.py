@@ -22,7 +22,7 @@ class writeSLiMHPC(writeSLiM):
 
         #Write the commands that are run for every simulation and the starting population
         self.write_start_pop(population_parameters)
-        super().write_repeated_commands(population_parameters, pop_name = "p1", out = self.output_file)
+        super().write_repeated_commands(population_parameters, pop_name = "p1", out = self.output_file, tick_offset = 1)
 
 
         #Finish writing the script
@@ -43,7 +43,7 @@ class writeSLiMHPC(writeSLiM):
 
         #Write the commands that are run for every simulation and the starting population
         self.write_start_pop(population_parameters)
-        super().write_repeated_commands(population_parameters, pop_name = "p1", out = self.output_file)
+        super().write_repeated_commands(population_parameters, pop_name = "p1", out = self.output_file, tick_offset = 1)
 
         self.write_early_function(int(population_parameters["dist_from_start"]) +1, int(population_parameters["end_dist"]), population_parameters)
 
@@ -137,7 +137,7 @@ class writeSLiMHPC(writeSLiM):
         pop_name = population_parameters["pop_name"]
         early_event = (str(int(population_parameters["dist_from_start"]) + 2) + ":" + str(int(population_parameters["end_dist"]) + 1) +
                         " early(){\n\t" + self.nonwf_early_commands("p1", population_parameters["population_size"]) +
-                        "\n\t p2.fitnessScaling = 0;")
+                        "\n\t p2.fitnessScaling = 0.0;")
 
         early_event+= "\n}\n\n\n"
 

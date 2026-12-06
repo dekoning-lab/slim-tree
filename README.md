@@ -120,6 +120,12 @@ SLiMmer engine (see Simulation engines below):
   --keep_states                 keep the state files of internal branches
 ```
 
+### Branches
+
+A branch of length T runs T generations (ticks for non-WF models), in local and HPC mode alike. In a Wright–Fisher model the first generation of a branch is bred from the last generation of its parent branch: its parents are drawn from the parent population by fitness, at the new branch's size, with mutation and recombination as in any other generation. (Local scripts found the daughter population by migration from the parent; HPC scripts load the parent's population and set its size.) In a non-WF model the parent's individuals are divided among its children (`-sr`). Each takeover is counted once, on the branch and in the generation where it happens.
+
+**Change from earlier versions.** Local mode founded a daughter with `addSubpopSplit`, which first draws its founders from the parent as clones and then breeds them with equal fitness: one generation more drift at every split than HPC mode. HPC mode did not check a branch's last generation for takeovers, so a takeover there was lost on a tip and counted by each child of an internal node.
+
 ### Trees in substitutions per site (`-s`)
 
 Without `-s`, branch lengths are generations (ticks for non-WF models). With `-s`, they are expected substitutions per site and SLiM-Tree converts them before the run:
@@ -267,7 +273,7 @@ Read the verdict under `burnin_auto` in `calibrate.params.json` before using the
 - `-k`: as with SLiM, a number samples that many gene copies, two per individual, so `-k 4` writes four records per tip.
 - `--slimmer_start`, `--slimmer_start_N`, `--slimmer_start_burnin` apply to the root only and cannot be set per branch in `-d`.
 
-**How it runs.** Each branch is one SLiMmer process. The root starts from the ancestral sequence and runs the burn-in plus the root branch; every other branch loads its parent's population from the state file the parent saved, and runs `end − start` generations of its branch. At a split, the daughter's first generation is drawn from the parent population by fitness at the daughter's size, as `setSubpopulationSize` does in HPC mode. SLiM-Tree's local mode draws the founders first (`addSubpopSplit`) and so adds one generation of drift at each split; the engine does not. The fitness table is the one the SLiM scripts use (the fitted profiles, the neutral column and the two stop-model boundary columns), written to `slimmerRuns/fitness_table.csv` and used as given.
+**How it runs.** Each branch is one SLiMmer process. The root starts from the ancestral sequence and runs the burn-in plus the root branch; every other branch loads its parent's population from the state file the parent saved, and runs `end − start` generations of its branch. At a split, the daughter's first generation is bred from the parent's last generation, drawn by fitness at the daughter's size, as in both SLiM modes (local scripts found the daughter by migration from the parent; HPC scripts load the parent and set the size). The fitness table is the one the SLiM scripts use (the fitted profiles, the neutral column and the two stop-model boundary columns), written to `slimmerRuns/fitness_table.csv` and used as given.
 
 **Output.** SLiM-Tree writes the usual files (`nuc_FASTA/`, `aa_FASTA/`, `substitutionCountingOutput/`, `selectionCalculationOutput/`, `polymorphicSites/`) in the same formats, from each branch's state file and its log of fixed changes. Substitutions are counted by the same rule as the SLiM scripts: a nucleotide site whose recorded fixed base differs from the base every copy carries, checked every generation (`--takeover_every` thins the checks). `slimmerRuns/` holds the inputs, one `.cmd` file per branch with its command and seed, SLiMmer's logs and the state files of the tips; the state files of internal branches are deleted once their children have run, unless `--keep_states`. The parameters file records the SLiMmer version and every command.
 
@@ -304,4 +310,4 @@ The `DataPostProcessing/` directory contains scripts for downstream analysis of 
 
 ## Testing
 
-Unit tests for the script writers and input handling are in `tests/` (`python -m pytest tests`). `tests/testSLiMmerEngine.py` tests the SLiMmer engine against a stand-in binary, and against the real one when `SLIMMER` names it. `tests/wf_validation/test_engine_outputs.py` checks the engine's output files against the ones the SLiM scripts write (needs SLiM 5), and `suite.py --engine slimmer` runs the validation suite with SLiMmer. `tests/wf_validation/` checks that Wright–Fisher and non-WF simulations reproduce weak-mutation theory for substitution rates and stationary codon distributions; see its README.
+Unit tests for the script writers and input handling are in `tests/` (`python -m pytest tests`). `tests/testSLiMmerEngine.py` tests the SLiMmer engine against a stand-in binary, and against the real one when `SLIMMER` names it. `tests/wf_validation/test_engine_outputs.py` checks the engine's output files against the ones the SLiM scripts write (needs SLiM 5), `tests/wf_validation/test_hpc_local_agree.py` checks that the local and HPC SLiM scripts start branches and count substitutions the same way (needs SLiM 5), and `suite.py --engine slimmer` runs the validation suite with SLiMmer. `tests/wf_validation/` checks that Wright–Fisher and non-WF simulations reproduce weak-mutation theory for substitution rates and stationary codon distributions; see its README.
