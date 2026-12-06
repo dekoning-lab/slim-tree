@@ -86,10 +86,12 @@ class testEngineCommands(unittest.TestCase):
             if s["parent_pop_name"] is None:
                 self.assertIsNotNone(option(cmd, "--ancestral"))
                 self.assertIsNone(option(cmd, "--load-state"))
+                self.assertNotIn("--split", cmd)
                 self.assertEqual(option(cmd, "--gens"), "50")   #-b 1 x -n 50
             else:
                 self.assertIsNone(option(cmd, "--ancestral"))
                 self.assertEqual(option(cmd, "--load-state"), self.specs[s["parent_pop_name"]]["state"])
+                self.assertIn("--split", cmd)   #the branch starts as addSubpopSplit() makes a daughter population
 
     def test_branch_values(self):
         by_clade = {s["clade_name"]: s for s in self.specs.values()}
@@ -128,7 +130,7 @@ class testEngineCommands(unittest.TestCase):
         with open(os.path.join(self.workdir, "tree_parameters.yaml")) as fh:
             text = fh.read()
         self.assertIn("engine: slimmer", text)
-        self.assertIn("slimmer_version: 1.7.1", text)
+        self.assertIn("slimmer_version: 1.8.0", text)
         self.assertEqual(text.count("--save-state"), 7)
 
     def test_table_matches_slim_script(self):
@@ -194,7 +196,7 @@ class testRefusedOptions(unittest.TestCase):
             os.chmod(old, 0o755)
             res = run_slimtree(os.path.join(tmp, "run"), [], old)
             self.assertNotEqual(res.returncode, 0)
-            self.assertIn("needs SLiMmer 1.7.0 or later", res.stderr)
+            self.assertIn("needs SLiMmer 1.8.0 or later", res.stderr)
         finally:
             shutil.rmtree(tmp)
 
@@ -276,7 +278,7 @@ class testOutputStep(unittest.TestCase):
             engineOutputs.classify_takeovers("ATGTAA", [(1, 1, "C", "A")], [1, 1])
 
 
-@unittest.skipIf(real_slimmer() is None, "slimmer 1.7.0 or later not found (set SLIMMER)")
+@unittest.skipIf(real_slimmer() is None, "slimmer 1.8.0 or later not found (set SLIMMER)")
 class testRealSlimmer(unittest.TestCase):
 
     def test_small_tree(self):

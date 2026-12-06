@@ -12,10 +12,10 @@ NUCS = "ACGT"
 
 def main(argv):
     if "--version" in argv:
-        print("SLiMmer 1.7.1")
+        print("SLiMmer 1.8.0")
         return 0
     opts = {}
-    flags = {"--neutral", "--diploid", "--quiet", "--state-gz", "--takeovers"}
+    flags = {"--neutral", "--diploid", "--quiet", "--state-gz", "--takeovers", "--split"}
     i = 0
     while i < len(argv):
         a = argv[i]
