@@ -365,10 +365,15 @@ class writeSLiM:
 
 
     #Write code to count substitutions, make a backup and count generations
-    def write_repeated_commands(self, population_parameters, pop_name = None, out = None):
+    #The takeover check runs once after every generation the branch makes. In the local script a branch's generations are
+    #made in ticks dist_from_start+1 to end_dist. An HPC script makes them one tick later (dist_from_start+2 to end_dist+1,
+    #its population is created or loaded in late() of dist_from_start+1), so it passes tick_offset = 1: the loaded
+    #population, already checked by the parent, is not checked again, and the branch's last generation is checked before
+    #the script saves it.
+    def write_repeated_commands(self, population_parameters, pop_name = None, out = None, tick_offset = 0):
         #Set up variables for repeated commands
-        start_dist = int(population_parameters["dist_from_start"])+1
-        end_dist = int(population_parameters["end_dist"])
+        start_dist = int(population_parameters["dist_from_start"]) + 1 + tick_offset
+        end_dist = int(population_parameters["end_dist"]) + tick_offset
         
         if(pop_name == None):
             pop_name = population_parameters["pop_name"]
@@ -462,10 +467,16 @@ class writeSLiM:
         if(population_parameters["parent_pop_name"] == None):
                 self.set_up_sim(population_parameters)
         else:
-            # #Not the starting population, break off from existing population
-            define_population_string = (str(int(population_parameters["dist_from_start"])+1) + " early() { \n" +
-                    "\tsim.addSubpopSplit(\""+ population_parameters["pop_name"] + "\"," +
-                    str(population_parameters["population_size"]) + ", " + population_parameters["parent_pop_name"]+ ");"+
+            #Not the starting population: the branch's first generation is bred from the parent's last generation (drawn
+            #by fitness, with mutation and recombination), as an HPC script does when it loads the parent and sets the
+            #size. The new subpopulation's own individuals are placeholders that never breed: all of its parents in this
+            #tick are migrants from the parent. (addSubpopSplit() would instead first draw the founders from the parent as
+            #clones and breed them with equal fitness, an extra round of drift in every branch.)
+            split_tick = str(int(population_parameters["dist_from_start"])+1)
+            define_population_string = (split_tick + " early() { \n" +
+                    "\tsim.addSubpop(\""+ population_parameters["pop_name"] + "\", " +
+                    str(population_parameters["population_size"]) + ");" +
+                    "\n\t" + population_parameters["pop_name"] + ".setMigrationRates(" + population_parameters["parent_pop_name"] + ", 1.0);" +
                     "\n\n\tsim.setValue(\"fixations_" + population_parameters["pop_name"] + "\", sim.getValue(\"fixations_"+
                     population_parameters["parent_pop_name"] +"\"));" +
                     "\n\tsim.setValue(\"fixations_counted_"+ population_parameters["pop_name"]+"\", 0);" +
@@ -473,10 +484,13 @@ class writeSLiM:
                     "\n\tsim.setValue(\"dS_"+ population_parameters["pop_name"]+"\", 0);" +
                     "\n\tsim.setValue(\"subs_"+ population_parameters["pop_name"]+"\", \"\\n\\nSubstitutions:\");")
 
-            if(population_parameters["last_child_clade"] == True):
-                define_population_string += "\n\t" + population_parameters["parent_pop_name"]+".setSubpopulationSize(0);"
-
             define_population_string += "\n}\n\n\n"
+
+            #Once every child has bred from it, the parent goes (which also clears the migration rates). Not in early():
+            #a subpopulation set to size 0 is removed at once, before any offspring are drawn from it.
+            if(population_parameters["last_child_clade"] == True):
+                define_population_string += (split_tick + " late() {\n\t" + population_parameters["parent_pop_name"] +
+                                             ".setSubpopulationSize(0);\n}\n\n\n")
 
             self.output_file.write(define_population_string)
 

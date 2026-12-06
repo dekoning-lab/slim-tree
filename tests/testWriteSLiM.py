@@ -318,21 +318,30 @@ class testWriteSLiM(unittest.TestCase):
         self.assertIn('sim.addSubpop("p1", 100)', c)
         self.assertIn("1 early()", c)
 
-    def test_write_subpop_child_uses_addsubpopsplit(self):
+    def test_write_subpop_child_breeds_from_parent(self):
+        # the child's first generation is bred from the parent (all migrants), not founded by addSubpopSplit's clones
         w = writeSLiM(self.sp)
         w.write_subpop(self.root)
         w.write_subpop(self.child)
         w.close_file()
         c = self._read("p1")
-        self.assertIn("sim.addSubpopSplit", c)
-        self.assertIn('"p2"', c)
+        self.assertIn('101 early() { \n\tsim.addSubpop("p2", 50);\n\tp2.setMigrationRates(p1, 1.0);', c)
+        self.assertNotIn("addSubpopSplit", c)
 
     def test_write_subpop_last_child_removes_parent_pop(self):
+        # in late() of the split tick, after the children have bred from it (in early() SLiM would drop it at once)
         w = writeSLiM(self.sp)
         w.write_subpop(self.root)
         w.write_subpop(_make_child_pop(last_child_clade=True))
         w.close_file()
-        self.assertIn("p1.setSubpopulationSize(0)", self._read("p1"))
+        self.assertIn("101 late() {\n\tp1.setSubpopulationSize(0);\n}", self._read("p1"))
+
+    def test_write_subpop_other_child_keeps_parent_pop(self):
+        w = writeSLiM(self.sp)
+        w.write_subpop(self.root)
+        w.write_subpop(_make_child_pop(last_child_clade=False))
+        w.close_file()
+        self.assertNotIn("setSubpopulationSize(0)", self._read("p1"))
 
     # ── write_subpop_nonwf ──
 
@@ -609,6 +618,25 @@ class testWriteSLiMHPC(unittest.TestCase):
         self.assertIn("late()", c)
         self.assertTrue(os.path.exists(self.base_path + "_p1.sh"))
 
+    def test_write_subpop_checks_the_generations_the_script_makes(self):
+        # the script makes its generations in ticks 2..101 (root) and 102..201 (child): the takeover check covers those,
+        # so the loaded population (checked by the parent) is not checked again and the last generation is checked
+        w = writeSLiMHPC(self.sp)
+        w.write_subpop(self.root)
+        self.assertIn("\n2:101late () {", self._read_slim("p1"))
+        w = writeSLiMHPC(self.sp)
+        w.write_subpop(self.child)
+        c = self._read_slim("p2")
+        self.assertIn("\n102:201late () {", c)
+        self.assertIn("\n201 late() {", c)
+        self.assertLess(c.index("102:201late ()"), c.index("201 late() {"))   # checked before the end saves it
+
+    def test_write_subpop_nonwf_checks_the_generations_the_script_makes(self):
+        sp = _make_start_params(self.base_path, slurm_dir=self.slurm_dir, nonWF=True)
+        w = writeSLiMHPC(sp)
+        w.write_subpop_nonwf(self.root)
+        self.assertIn("\n2:101late () {", self._read_slim("p1"))
+
     def test_write_subpop_nonwf_includes_reproduction_and_early(self):
         sp = _make_start_params(self.base_path, slurm_dir=self.slurm_dir, nonWF=True)
         w = writeSLiMHPC(sp)
@@ -616,7 +644,7 @@ class testWriteSLiMHPC(unittest.TestCase):
         c = self._read_slim("p1")
         self.assertIn("reproduction()", c)
         self.assertIn("set_fitness_nonwf(p1, 100);", c)
-        self.assertIn("p2.fitnessScaling = 0;", c)
+        self.assertIn("p2.fitnessScaling = 0.0;", c)
 
     # ── write_end_sim ──
 

@@ -66,6 +66,7 @@ WFV_RESULTS=tests/wf_validation/runs/<name>/results.json python -m pytest tests/
   - the gene model's null factors, including that knocking out a loaded copy never raises fitness.
 
   These tests need SLiM 5.
+- **Local and HPC scripts:** `test_hpc_local_agree.py` checks that SLiM-Tree's local scripts and its HPC scripts (run in sequence through a stand-in `sbatch`) start a branch and count substitutions the same way: in local mode a branch's first generation is bred from the parent's last generation and the parent then goes, and in both modes, Wright–Fisher and non-WF, no site is ever fixed for a base other than the recorded one after the takeover check, so no takeover is lost at a tip or counted by both children of a node. It needs SLiM 5 and takes a few seconds.
 - **Outputs:** `suite.py` writes `report.md`, `results.json` and one directory per replicate (generated script, SLiM output, observer samples, parsed counts).
 - **Options:** `--only` runs a subset of configurations; `--theta 0.001 --measure-gens 1000000` is the slower, safer setting.
 
