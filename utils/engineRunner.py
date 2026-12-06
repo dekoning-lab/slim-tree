@@ -6,10 +6,9 @@
 import os, sys, re, shlex, subprocess, time
 from utils import engineOutputs
 
-#Oldest SLiMmer with the options this engine uses (--site-columns, --gens, --takeover-log, state files version 2)
-MIN_SLIMMER_VERSION = (1, 7, 0)
-#--slimmer_start scaled with SLiM-Tree's fitness table needs this version
-MIN_SLIMMER_VERSION_SCALED = (1, 7, 1)
+#Oldest SLiMmer with the options this engine uses (--site-columns, --gens, --takeover-log, state files version 2,
+#--start scaled in table mode, and --split for the branches after the root)
+MIN_SLIMMER_VERSION = (1, 8, 0)
 
 
 #The SLiMmer version as a tuple, or None if the binary cannot be run

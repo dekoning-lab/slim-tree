@@ -154,8 +154,10 @@ class writeSLiMmer:
                 if sp.get("slimmer_start_burnin") is not None:
                     cmd += ["--start-burnin", repr(float(sp["slimmer_start_burnin"]))]
         else:
+            #The branch starts as SLiM's addSubpopSplit() makes a daughter population in SLiM-Tree's SLiM scripts: its N
+            #individuals are drawn by fitness from the parent's as clones, then its first generation with equal fitness
             parent_state = self.state_file(clade["parent_pop_name"])
-            cmd += ["--load-state", parent_state]
+            cmd += ["--load-state", parent_state, "--split"]
         if self.diploid(n):
             cmd += ["--diploid"]
         if takeovers:

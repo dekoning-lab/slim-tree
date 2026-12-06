@@ -135,9 +135,7 @@ class SLiMTree:
     #Write the SLiMmer inputs and commands, record them in the parameters file, then run the branches (or submit the
     #root's Slurm job with -hpc)
     def run_slimmer_engine(self, clade_dict_list, start_params):
-        minimum = (utils.engineRunner.MIN_SLIMMER_VERSION_SCALED if start_params.get("slimmer_start") == "scaled"
-                   else utils.engineRunner.MIN_SLIMMER_VERSION)
-        version = utils.engineRunner.require_slimmer(start_params["slimmer"], minimum)
+        version = utils.engineRunner.require_slimmer(start_params["slimmer"], utils.engineRunner.MIN_SLIMMER_VERSION)
         specs = utils.writeSLiMmer.writeSLiMmer(start_params).write_branches(clade_dict_list)
 
         parameter_file = start_params["filenames"][1] + "_parameters.yaml"
