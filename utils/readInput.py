@@ -479,6 +479,12 @@ class readInput:
             param_dict_dump["average_theta"] = 4*param_dict_dump["mean_mutation_rate"]*param_dict_dump["population_size"]
             param_dict_dump.pop("mutation_rate")
             
+        if param_dict_dump.get("count_subs") or param_dict_dump.get("calculate_selection"):
+            param_dict_dump["substitution_count_method"] = "nucleotide takeovers"
+            param_dict_dump["substitution_count_includes_root_burn_in"] = False
+        if param_dict_dump.get("calculate_selection"):
+            param_dict_dump["dnds_classification"] = "codon amino acids before and after each takeover check"
+
         #Record the population size the stop penalty is calibrated at (site stop model)
         if (not param_dict_dump["neutral_evolution"] and param_dict_dump["stop_model"] == "site"):
             param_dict_dump["stop_penalty_reference_N"] = param_dict_dump["population_size"]

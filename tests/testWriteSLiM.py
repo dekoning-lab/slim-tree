@@ -381,6 +381,26 @@ class testWriteSLiM(unittest.TestCase):
 
     # ── write_repeated_commands ──
 
+    def test_root_count_starts_after_burn_in_but_fixed_line_is_updated(self):
+        sp = dict(self.sp, burn_in=20)
+        for offset in (0, 1):   #local, HPC
+            w = self._writer_with_open_file("p1", sp)
+            w.write_repeated_commands(_make_root_pop(count_subs=True, calculate_selection=True), tick_offset=offset)
+            w.output_file.close()
+            script = self._read("p1")
+            guard = "if (sim.cycle > %d) {" % (20 + offset)
+            self.assertIn(guard, script)
+            counted, after_guard = script.split(guard, 1)[1].split("\n\t\t\t}", 1)
+            self.assertIn("fixations_counted_p1", counted)
+            self.assertIn("dN_p1", counted)
+            self.assertIn("dS_p1", counted)
+            self.assertIn("subs_p1", counted)
+            self.assertIn('sim.setValue("fixations_p1", ancestral_genome)', after_guard)
+        w = self._writer_with_open_file("p2", sp)
+        w.write_repeated_commands(_make_child_pop(count_subs=True, calculate_selection=True))
+        w.output_file.close()
+        self.assertNotIn("if (sim.cycle >", self._read("p2"))
+
     def test_write_repeated_commands_correct_time_range(self):
         w = self._writer_with_open_file("p1")
         w.write_repeated_commands(self.root)

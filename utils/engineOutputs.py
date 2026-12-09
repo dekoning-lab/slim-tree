@@ -91,10 +91,10 @@ def read_fasta_sequence(path):
 
 #SLiM-Tree's dN/dS rule on a takeover log. Within each generation, a takeover at a counted codon is classified by the
 #fixed codon before that generation's takeovers and the fixed codon after all of them; changes to or from a stop are
-#skipped. Returns (num_subs, dN, dS, substitution lines)
-def classify_takeovers(start_fixed, events, counted):
+#skipped. Replay all events to carry the fixed sequence through any uncounted burn-in.
+def classify_takeovers(start_fixed, events, counted, burn_in=0):
     fixed = list(start_fixed)
-    dn = ds = 0
+    num_subs = dn = ds = 0
     subs = []
     i = 0
     while i < len(events):
@@ -109,6 +109,10 @@ def classify_takeovers(start_fixed, events, counted):
                 raise ValueError("takeover log does not match the fixed sequence at position " + str(pos) +
                                  " in generation " + str(gen))
             fixed[pos] = new
+        i = j
+        if gen <= burn_in:
+            continue
+        num_subs += len(block)
         for _, pos, _, _ in block:
             codon = pos // 3
             if not counted[codon]:
@@ -121,8 +125,7 @@ def classify_takeovers(start_fixed, events, counted):
                 else:
                     dn += 1
                 subs.append(str(codon) + old_aa + ":" + new_aa)
-        i = j
-    return len(events), dn, ds, subs, "".join(fixed)
+    return num_subs, dn, ds, subs, "".join(fixed)
 
 
 #Every copy of the population, in a random order (copies 2i and 2i + 1 are individual i)
@@ -215,7 +218,7 @@ def write_branch_outputs(spec):
         with open(spec["counted_codons_file"]) as f:
             counted = [int(v) for v in f.read().split()]
         events = read_takeover_log(spec["takeover_log"])
-        num_subs, dn, ds, subs, end_fixed = classify_takeovers(starting_fixed(spec), events, counted)
+        num_subs, dn, ds, subs, end_fixed = classify_takeovers(starting_fixed(spec), events, counted, spec.get("burn_in", 0))
         if state["fixed"] is not None and end_fixed != state["fixed"]:
             raise ValueError(spec["pop_name"] + ": replaying the takeover log does not give the saved fixed sequence")
         if spec["count_subs"]:

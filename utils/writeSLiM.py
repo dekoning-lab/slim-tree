@@ -402,9 +402,10 @@ class writeSLiM:
                         "\n\t\t\tnew_fixed[new_fixations] = compare_seq[new_fixations];")
                             
                             
+            count_commands = ""
             #If there is a flag to also calculate selection - ie. count fixed dN/dS, figure out if dN or dS
             if(population_parameters["calculate_selection"]):
-                repeated_commands_string += ("\n\t\t\tnew_fixations_space = which(new_fixations);" +
+                count_commands += ("\n\t\t\tnew_fixations_space = which(new_fixations);" +
                                 "\n\n\t\t\tdN_name = \"dN_" + pop_name + "\";" +
                                 "\n\t\t\tdS_name = \"dS_" + pop_name + "\";" +
                                 "\n\t\t\tsubs_name = \"subs_" + pop_name + "\";"+
@@ -435,9 +436,18 @@ class writeSLiM:
             
             #If there is a flag to count substitutions, save fixed substitutions to file
             if(population_parameters["count_subs"]):
-                repeated_commands_string += ("\n\n\t\t\tsim.setValue(\"fixations_counted_" + pop_name +
+                count_commands += ("\n\n\t\t\tsim.setValue(\"fixations_counted_" + pop_name +
                                 "\", sim.getValue(\"fixations_counted_" + pop_name+ "\") + sum(new_fixations));")
                                 
+            #Track the last fixed bases throughout burn-in, including its last generation.
+            #Only the branch-local count and substitution list start after that boundary.
+            burn_in = self.start_params.get("burn_in", 0) if population_parameters["parent_pop_name"] is None else 0
+            if burn_in:
+                repeated_commands_string += ("\n\t\t\tif (sim.cycle > " + str(int(burn_in) + tick_offset) + ") {" +
+                                             count_commands.replace("\n\t", "\n\t\t") + "\n\t\t\t}")
+            else:
+                repeated_commands_string += count_commands
+
             repeated_commands_string += ("\n\t\t\tancestral_genome = new_fixed;" +
                                         "\n\t\t\tsim.setValue(\"fixations_" + pop_name + "\", ancestral_genome);" +
                                         "\n\t\t};\n\t};")
