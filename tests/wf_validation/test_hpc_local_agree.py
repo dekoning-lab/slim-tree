@@ -158,7 +158,10 @@ def assert_recorded(params, clades, checks, min_subs=15):
     for c in clades:   #every generation of every branch was looked at
         assert seen[c["pop_name"]] >= int(c["end_dist"]) - int(c["dist_from_start"]), c["pop_name"]
         with open(os.path.join(params["filenames"][5], c["clade_name"] + "_num_subs.txt")) as fh:
-            total += int(fh.read())
+            branch_count = int(fh.read())
+            if c["parent_pop_name"] is None:
+                assert branch_count == 0   #this root only runs the burn-in
+            total += branch_count
     print("substitutions counted:", total)
     assert total >= min_subs   #the test must see takeovers to mean anything
 

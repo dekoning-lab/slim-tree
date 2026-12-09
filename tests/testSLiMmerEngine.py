@@ -67,7 +67,7 @@ class testEngineCommands(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp()
         cls.workdir = os.path.join(cls.tmp, "run")
         cls.result = run_slimtree(cls.workdir, ["-n", "50", "-b", "1", "-g", "30", "-v", "1e-3", "-c", "-S", "-P", "-k", "all",
-                                                "-d", "d.yaml", "--jobs", "2"], FAKE)
+                                                "-d", "d.yaml", "--jobs", "2", "--takeover_every", "6"], FAKE)
         cls.specs = specs_of(cls.workdir)
 
     @classmethod
@@ -81,13 +81,19 @@ class testEngineCommands(unittest.TestCase):
     def test_root_and_children(self):
         for pop, s in self.specs.items():
             cmd = s["command"]
-            self.assertEqual(option(cmd, "--gens"), str(s["end_dist"] - s["dist_from_start"]))
-            self.assertEqual(option(cmd, "--burnin"), "0")
+            burn = int(option(cmd, "--burnin-gens"))
+            self.assertEqual(int(option(cmd, "--gens")) + burn, s["end_dist"] - s["dist_from_start"])
+            self.assertEqual(s["burn_in"], burn)
+            self.assertEqual(s["takeover_every_requested"], 6)
+            self.assertEqual(s["takeover_every_effective"], int(option(cmd, "--takeover-every")))
             if s["parent_pop_name"] is None:
                 self.assertIsNotNone(option(cmd, "--ancestral"))
                 self.assertIsNone(option(cmd, "--load-state"))
-                self.assertEqual(option(cmd, "--gens"), "50")   #-b 1 x -n 50
+                self.assertEqual(burn, 50)   #-b 1 x -n 50
+                self.assertEqual(s["takeover_every_effective"], 2)
             else:
+                self.assertEqual(burn, 0)
+                self.assertEqual(s["takeover_every_effective"], 6)
                 self.assertIsNone(option(cmd, "--ancestral"))
                 self.assertEqual(option(cmd, "--load-state"), self.specs[s["parent_pop_name"]]["state"])
 
@@ -127,6 +133,9 @@ class testEngineCommands(unittest.TestCase):
     def test_parameters_record_commands(self):
         with open(os.path.join(self.workdir, "tree_parameters.yaml")) as fh:
             text = fh.read()
+        self.assertIn("substitution_count_method: nucleotide takeovers", text)
+        self.assertIn("substitution_count_includes_root_burn_in: false", text)
+        self.assertIn("dnds_classification: codon amino acids before and after each takeover check", text)
         self.assertIn("engine: slimmer", text)
         self.assertIn("slimmer_version: 1.7.1", text)
         self.assertEqual(text.count("--save-state"), 7)
@@ -229,7 +238,8 @@ class testScaledStart(unittest.TestCase):
                         self.assertEqual(option(cmd, "--start"), "scaled")
                         self.assertEqual(option(cmd, "--start-N"), "10")
                         self.assertEqual(option(cmd, "--start-burnin"), "40.0")
-                        self.assertEqual(option(cmd, "--gens"), str(root_gens))   #the tree's root branch has length 0
+                        self.assertEqual(option(cmd, "--burnin-gens"), str(root_gens))
+                        self.assertEqual(option(cmd, "--gens"), "0")
                     else:
                         self.assertIsNone(option(cmd, "--start"))
         finally:
@@ -271,6 +281,20 @@ class testOutputStep(unittest.TestCase):
         self.assertEqual(subs, ["1A:E", "1A:E"])
         self.assertEqual(end, "CTG" + "GAG" + "TGA" + "TAA")
 
+    def test_burn_in_replayed_without_counting(self):
+        #The end of burn-in is inclusive. The first counted change is synonymous only
+        #when classified against GAA, the fixed codon left by the uncounted change.
+        events = [(5, 0, "A", "G"), (6, 2, "A", "G")]
+        self.assertEqual(engineOutputs.classify_takeovers("AAA", events, [1], burn_in=5),
+                         (1, 0, 1, ["0E:E"], "GAG"))
+        self.assertEqual(engineOutputs.classify_takeovers("AAA", events, [1], burn_in=6),
+                         (0, 0, 0, [], "GAG"))
+        self.assertEqual(engineOutputs.classify_takeovers("AAA", events, [1], burn_in=0),
+                         (2, 1, 1, ["0K:E", "0E:E"], "GAG"))
+        simultaneous = [(6, 0, "A", "G"), (6, 2, "A", "G")]
+        self.assertEqual(engineOutputs.classify_takeovers("AAA", simultaneous, [1], burn_in=5),
+                         (2, 2, 0, ["0K:E", "0K:E"], "GAG"))
+
     def test_log_must_match(self):
         with self.assertRaises(ValueError):
             engineOutputs.classify_takeovers("ATGTAA", [(1, 1, "C", "A")], [1, 1])
@@ -297,6 +321,9 @@ class testRealSlimmer(unittest.TestCase):
                 with open(os.path.join(workdir, "selectionCalculationOutput", s["clade_name"] + "_dNdS.txt")) as fh:
                     m = re.match(r"dN: (\d+) / \S+ = \S+\ndS: (\d+) /", fh.read())
                 self.assertEqual((tn, ts), (int(m.group(1)), int(m.group(2))))
+                if s["parent_pop_name"] is None:
+                    self.assertEqual((tn, ts), (0, 0))
+                    self.assertTrue(engineOutputs.read_takeover_log(s["takeover_log"]))
                 total += tn + ts
             self.assertGreater(total, 20)
         finally:

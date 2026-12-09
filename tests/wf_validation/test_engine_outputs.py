@@ -105,6 +105,7 @@ def run_tree(workdir, sample_size):
                 "state": os.path.join(dump, pop + "_lin0.state"), "takeover_log": os.path.join(dump, pop + ".takeovers.tsv"),
                 "parent_state": None if c["parent_pop_name"] is None else os.path.join(dump, c["parent_pop_name"] + "_lin0.state"),
                 "ancestral_file": writer.ancestral_file, "counted_codons_file": writer.counted_file,
+                "burn_in": params["burn_in"] if c["parent_pop_name"] is None else 0,
                 "sample_size": sample_size, "count_subs": True, "calculate_selection": True, "polymorphisms": True,
                 "dn_denom": c["dn_denom"], "ds_denom": c["ds_denom"],
                 "nuc_dir": folders["nuc_FASTA"], "aa_dir": folders["aa_FASTA"], "selection_dir": folders["sel"],

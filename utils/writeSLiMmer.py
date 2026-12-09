@@ -13,7 +13,7 @@
 #  POP.branch.json      what the runner and the output step need for branch POP
 #Written by SLiMmer: POP_lin0.state.gz (end-of-branch population), POP.takeovers.tsv, POP.params.json and POP.log.
 
-import os, sys, json, random, shlex
+import os, sys, json, math, random, shlex
 import numpy as np
 from utils import fitnessTable
 
@@ -133,8 +133,14 @@ class writeSLiMmer:
         prefix = os.path.join(self.run_dir, pop)
         takeovers = bool(clade["count_subs"] or clade["calculate_selection"])
 
-        cmd = [self.binary, "--N", str(n), "--codons", str(int(sp["genome_length"])), "--gens", str(generations),
-               "--burnin", "0", "--seed", str(seed), "--r", repr(float(clade["recombination_rate"]))]
+        burn_in = int(sp.get("burn_in", 0)) if clade["parent_pop_name"] is None else 0
+        requested_interval = int(sp.get("takeover_every", 1))
+        #The root ends at burn-in (distance from the tree root to itself is zero).
+        #Include a check on that boundary so a child cannot inherit a stale fixed line.
+        check_interval = math.gcd(requested_interval, burn_in)
+
+        cmd = [self.binary, "--N", str(n), "--codons", str(int(sp["genome_length"])), "--gens", str(generations - burn_in),
+               "--burnin-gens", str(burn_in), "--seed", str(seed), "--r", repr(float(clade["recombination_rate"]))]
         if clade["jukes_cantor"]:
             cmd += ["--mu", repr(float(clade["mutation_rate"]))]
         else:
@@ -159,7 +165,7 @@ class writeSLiMmer:
         if self.diploid(n):
             cmd += ["--diploid"]
         if takeovers:
-            cmd += ["--takeover-log", prefix + ".takeovers.tsv", "--takeover-every", str(int(sp.get("takeover_every", 1))),
+            cmd += ["--takeover-log", prefix + ".takeovers.tsv", "--takeover-every", str(check_interval),
                     "--count-codons", self.counted_file]
         cmd += ["--save-state", prefix, "--state-gz", "--out", prefix]
         if not sp["output_gens"]:
@@ -175,6 +181,9 @@ class writeSLiMmer:
             "dist_from_start": int(clade["dist_from_start"]),
             "end_dist": int(clade["end_dist"]),
             "generations": generations,
+            "burn_in": burn_in,
+            "takeover_every_requested": requested_interval if takeovers else None,
+            "takeover_every_effective": check_interval if takeovers else None,
             "population_size": n,
             "seed": seed,
             "command": cmd,

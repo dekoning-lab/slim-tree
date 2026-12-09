@@ -26,7 +26,7 @@ def main(argv):
             opts[a] = argv[i + 1]
             i += 2
     n = int(opts["--N"])
-    gens = int(opts["--gens"])
+    gens = int(opts["--gens"]) + int(opts.get("--burnin-gens", 0))
     mu = float(opts.get("--mu", 1e-3))
     rng = np.random.default_rng(int(opts.get("--seed", 1)))
 
@@ -56,6 +56,8 @@ def main(argv):
         hits = rng.random(pop.shape) < mu
         if hits.any():
             pop[hits] = (pop[hits] + rng.integers(1, 4, hits.sum())) % 4
+        if g % int(opts.get("--takeover-every", 1)):
+            continue
         mono = (pop == pop[0]).all(axis=0)
         changed = np.where(mono & (pop[0] != fixed))[0]
         for p in changed:
