@@ -10,6 +10,8 @@ from utils import engineOutputs
 MIN_SLIMMER_VERSION = (1, 7, 0)
 #--slimmer_start scaled with SLiM-Tree's fitness table needs this version
 MIN_SLIMMER_VERSION_SCALED = (1, 7, 1)
+#--divergence-state carries the nucleotide histories through branch boundaries
+MIN_SLIMMER_VERSION_DESCENT = (1, 8, 0)
 
 
 #The SLiMmer version as a tuple, or None if the binary cannot be run

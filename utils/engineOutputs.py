@@ -3,11 +3,12 @@
 #  nuc_FASTA/<clade>_nuc.fasta, aa_FASTA/<clade>_aa.fasta   tip samples (-k n or all), or nuc.fasta and AA.fasta (consensus)
 #  substitutionCountingOutput/<clade>_num_subs.txt        -c: every takeover on the branch
 #  selectionCalculationOutput/<clade>_dNdS.txt            -S: takeovers in DNDS_CODONS, stops skipped, with denominators
+#  selectionCalculationOutput/<clade>_descent_dNdS.tsv   --dnds_method descent or both: branch changes in mean counts
 #  polymorphicSites/<clade>_polymorphisms.txt, _fixed_sites.txt   -P
 #
 #Run as a script with a branch file (slimmerRuns/POP.branch.json) to write that branch's files: the HPC jobs do this.
 
-import os, sys, gzip, json
+import os, sys, gzip, json, math, csv
 import numpy as np
 
 NUCS = "ACGT"
@@ -36,7 +37,7 @@ def eidos_float(x):
     return mantissa + e + exponent
 
 
-#A state file (version 1 or 2, plain or gzip): returns a dict with N, codons, generation, ancestral, fixed (None in
+#A state file (versions 1-3, plain or gzip, ignoring v3 history fields): returns a dict with N, codons, generation, ancestral, fixed (None in
 #version 1), columns and clones (list of (count, sequence))
 def read_state(path):
     opener = gzip.open if path.endswith(".gz") else open
@@ -205,6 +206,33 @@ def starting_fixed(spec):
     return parent["fixed"] if parent["fixed"] is not None else parent["ancestral"]
 
 
+#SLiMmer computes signed differences of copy-weighted means over --gens, from the end of the burn-in.
+#Use the same site denominators as for the takeover log, including any clade-specific changes.
+def write_descent(spec):
+    with open(spec["params_file"]) as f:
+        params = json.load(f)
+    info = params.get("lineage_info")
+    if (params.get("divergence_state") is not True or not isinstance(info, list) or len(info) != 1
+            or not isinstance(info[0], dict)):
+        raise ValueError(spec["pop_name"] + ": expected one SLiMmer lineage with --divergence-state")
+    li = info[0]
+    for field in ("Dn", "Ds", "Dn_start", "Ds_start"):
+        if type(li.get(field)) not in (int, float) or not math.isfinite(li[field]):
+            raise ValueError(spec["pop_name"] + ": missing or invalid descent value " + field)
+
+    n, s = spec["dn_denom"], spec["ds_denom"]
+    dn = li["Dn"] / n if n else None
+    ds = li["Ds"] / s if s else None
+    omega = dn / ds if dn is not None and dn >= 0 and ds is not None and ds > 0 else None
+    path = os.path.join(spec["selection_dir"], spec["clade_name"] + "_descent_dNdS.tsv")
+    with open(path, "w", newline="") as f:
+        writer = csv.writer(f, delimiter="\t", lineterminator="\n")
+        writer.writerow(["clade", "generations", "Dn_start", "Ds_start", "Dn", "Ds", "N_sites", "S_sites", "dN", "dS", "omega"])
+        row = [spec["clade_name"], spec["generations"] - spec.get("burn_in", 0), li["Dn_start"], li["Ds_start"],
+               li["Dn"], li["Ds"], n, s, dn, ds, omega]
+        writer.writerow(["NA" if x is None else x for x in row])
+
+
 def write_branch_outputs(spec):
     state = read_state(spec["state"])
     rng = np.random.default_rng(spec["seed"])
@@ -214,7 +242,15 @@ def write_branch_outputs(spec):
     if spec["terminal"]:
         write_terminal_fasta(spec, copies)
 
-    if spec["count_subs"] or spec["calculate_selection"]:
+    #Older branch JSON files implicitly request takeovers for -S.
+    method = spec.get("dnds_method", "takeover")
+    if spec["calculate_selection"] and method in ("descent", "both"):
+        if state["version"] != 3:
+            raise ValueError(spec["pop_name"] + ": descent counting requires a version 3 state")
+        write_descent(spec)
+
+    takeover_dnds = spec["calculate_selection"] and method in ("takeover", "both")
+    if spec["count_subs"] or takeover_dnds:
         with open(spec["counted_codons_file"]) as f:
             counted = [int(v) for v in f.read().split()]
         events = read_takeover_log(spec["takeover_log"])
@@ -224,7 +260,7 @@ def write_branch_outputs(spec):
         if spec["count_subs"]:
             with open(os.path.join(spec["subs_dir"], clade + "_num_subs.txt"), "w") as f:
                 f.write(str(num_subs) + "\n")
-        if spec["calculate_selection"]:
+        if takeover_dnds:
             dn_denom, ds_denom = spec["dn_denom"], spec["ds_denom"]
             text = ("dN: " + str(dn) + " / " + str(dn_denom) + " = " + eidos_float(dn / dn_denom if dn_denom else float("nan")) +
                     "\ndS: " + str(ds) + " / " + str(ds_denom) + " = " + eidos_float(ds / ds_denom if ds_denom else float("nan")) +
