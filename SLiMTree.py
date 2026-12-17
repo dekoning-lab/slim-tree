@@ -137,6 +137,8 @@ class SLiMTree:
     def run_slimmer_engine(self, clade_dict_list, start_params):
         minimum = (utils.engineRunner.MIN_SLIMMER_VERSION_SCALED if start_params.get("slimmer_start") == "scaled"
                    else utils.engineRunner.MIN_SLIMMER_VERSION)
+        if start_params.get("dnds_method") in ("descent", "both"):
+            minimum = utils.engineRunner.MIN_SLIMMER_VERSION_DESCENT
         version = utils.engineRunner.require_slimmer(start_params["slimmer"], minimum)
         specs = utils.writeSLiMmer.writeSLiMmer(start_params).write_branches(clade_dict_list)
 

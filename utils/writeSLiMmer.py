@@ -131,7 +131,9 @@ class writeSLiMmer:
         generations = int(clade["end_dist"]) - int(clade["dist_from_start"])
         seed = random.randint(1, 2**31 - 1)
         prefix = os.path.join(self.run_dir, pop)
-        takeovers = bool(clade["count_subs"] or clade["calculate_selection"])
+        method = sp.get("dnds_method", "takeover")
+        descent = clade["calculate_selection"] and method in ("descent", "both")
+        takeovers = clade["count_subs"] or (clade["calculate_selection"] and method != "descent")
 
         burn_in = int(sp.get("burn_in", 0)) if clade["parent_pop_name"] is None else 0
         requested_interval = int(sp.get("takeover_every", 1))
@@ -165,8 +167,11 @@ class writeSLiMmer:
         if self.diploid(n):
             cmd += ["--diploid"]
         if takeovers:
-            cmd += ["--takeover-log", prefix + ".takeovers.tsv", "--takeover-every", str(check_interval),
-                    "--count-codons", self.counted_file]
+            cmd += ["--takeover-log", prefix + ".takeovers.tsv", "--takeover-every", str(check_interval)]
+        if descent:
+            cmd += ["--divergence-state"]
+        if takeovers or descent:
+            cmd += ["--count-codons", self.counted_file]
         cmd += ["--save-state", prefix, "--state-gz", "--out", prefix]
         if not sp["output_gens"]:
             cmd += ["--quiet"]
@@ -199,6 +204,7 @@ class writeSLiMmer:
             "sample_size": str(clade["sample_size"]),
             "count_subs": bool(clade["count_subs"]),
             "calculate_selection": bool(clade["calculate_selection"]),
+            "dnds_method": method if clade["calculate_selection"] else None,
             "polymorphisms": bool(clade["polymorphisms"]),
             "dn_denom": clade.get("dn_denom", sp.get("dn_denom")),
             "ds_denom": clade.get("ds_denom", sp.get("ds_denom")),

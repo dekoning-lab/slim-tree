@@ -145,6 +145,9 @@ class readInput:
                                     'specifying all polymorphic and fixed states at the end of a branch')
         parser.add_argument('-S', '--calculate_selection', action='store_true', default=False, help = 'boolean flag that turns on calculations ' +
                                     'of selection by counting synonymous and non-synonymous fixed substitutions')
+        parser.add_argument('--dnds_method', '--dnds-method', choices = ['takeover', 'descent', 'both'], default = None,
+                            help = 'enable -S and choose the dN/dS counter. Default: takeover. Descent and both need ' +
+                                   '--engine slimmer with SLiMmer 1.8.0 or later. Independent of --branch_calibration.')
         parser.add_argument('-N', '--neutral_evolution', action='store_true', default=False, help = 'boolean flag to run neutral evolution ' +
                                     'instead of fitness based evolution')
         parser.add_argument('--stop_model', choices = ['site', 'gene'], default = 'site', help = 'how stop codons affect fitness: ' +
@@ -199,6 +202,8 @@ class readInput:
 
         #Get arguments from user
         arguments = parser.parse_args()
+        if arguments.dnds_method is not None:
+            arguments.calculate_selection = True
         
         return (arguments)
         
@@ -237,6 +242,9 @@ class readInput:
     def check_arguments (self, arguments):
         
         arguments_pass = True
+        if (getattr(arguments, "dnds_method", None) in ("descent", "both") and getattr(arguments, "engine", "slim") != "slimmer"):
+            print("--dnds_method descent and both require --engine slimmer. Closing program.", file=sys.stderr)
+            arguments_pass = False
     
         #Check to see if user has selected high performance computing. If using ensure that time and partition are given
         hpc = arguments.high_performance_computing
@@ -437,6 +445,8 @@ class readInput:
     
         # Set up the starting parameters
         param_dict = copy.deepcopy(vars(arguments))
+        if param_dict.get("dnds_method") is None:
+            param_dict.pop("dnds_method", None)
         
         #Figure out burn in time
         param_dict["burn_in"] = arguments.burn_in_multiplier * arguments.population_size
@@ -479,11 +489,16 @@ class readInput:
             param_dict_dump["average_theta"] = 4*param_dict_dump["mean_mutation_rate"]*param_dict_dump["population_size"]
             param_dict_dump.pop("mutation_rate")
             
-        if param_dict_dump.get("count_subs") or param_dict_dump.get("calculate_selection"):
+        method = param_dict_dump.get("dnds_method", "takeover")
+        if param_dict_dump.get("count_subs") or (param_dict_dump.get("calculate_selection") and method != "descent"):
             param_dict_dump["substitution_count_method"] = "nucleotide takeovers"
             param_dict_dump["substitution_count_includes_root_burn_in"] = False
         if param_dict_dump.get("calculate_selection"):
-            param_dict_dump["dnds_classification"] = "codon amino acids before and after each takeover check"
+            if method != "descent":
+                param_dict_dump["dnds_classification"] = "codon amino acids before and after each takeover check"
+            if method in ("descent", "both"):
+                param_dict_dump["descent_classification"] = "change in population mean counts of sense-to-sense mutations along nucleotide lines of descent"
+                param_dict_dump["descent_includes_root_burn_in"] = False
 
         #Record the population size the stop penalty is calibrated at (site stop model)
         if (not param_dict_dump["neutral_evolution"] and param_dict_dump["stop_model"] == "site"):

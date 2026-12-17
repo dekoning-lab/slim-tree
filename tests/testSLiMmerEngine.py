@@ -3,12 +3,12 @@
 #integration tests at the end need the real slimmer binary (SLIMMER=/path/to/slimmer, or slimmer on the PATH) and are
 #skipped without it. Run from the repository root: python -m pytest tests/testSLiMmerEngine.py
 
-import unittest, os, sys, re, json, shutil, subprocess, tempfile, gzip
+import unittest, os, sys, re, json, csv, shutil, subprocess, tempfile, gzip
 import numpy as np
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
-from utils import engineOutputs, fitnessTable
+from utils import engineOutputs, engineRunner, fitnessTable
 
 FAKE = os.path.join(ROOT, "tests", "fake_slimmer.py")
 STATIONARY = os.path.join(ROOT, "Examples", "Ex_1_Default_Simulation", "stationary_distributions.csv")
@@ -194,6 +194,17 @@ class testRefusedOptions(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_descent_needs_history_support(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chmod(FAKE, 0o755)
+            res = run_slimtree(tmp, ["-N", "-g", "20", "--dnds-method", "descent"], FAKE)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("needs SLiMmer 1.8.0 or later", res.stderr)
+            res = subprocess.run([sys.executable, os.path.join(ROOT, "SLiMTree.py"), "tree.txt", STATIONARY,
+                                  "--dnds_method", "both"], cwd=tmp, capture_output=True, text=True)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("require --engine slimmer", res.stderr)
+
     def test_old_slimmer_refused(self):
         tmp = tempfile.mkdtemp()
         try:
@@ -260,6 +271,41 @@ class testScaledStart(unittest.TestCase):
 
 class testOutputStep(unittest.TestCase):
 
+    def test_descent_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = dict(selection_dir=tmp, params_file=os.path.join(tmp, "params.json"), generations=120,
+                        burn_in=100, clade_name="A", pop_name="p2", dn_denom=20, ds_denom=5)
+            li = dict(Dn_start=2.5, Ds_start=0.75, Dn=1.25, Ds=0.5)
+            params = dict(divergence_state=True, lineage_info=[li])
+
+            def write():
+                with open(spec["params_file"], "w") as f:
+                    json.dump(params, f)
+                engineOutputs.write_descent(spec)
+                with open(os.path.join(tmp, "A_descent_dNdS.tsv")) as f:
+                    return next(csv.DictReader(f, delimiter="\t"))
+
+            row = write()
+            self.assertEqual(row["generations"], "20")
+            self.assertEqual([float(row[x]) for x in ("dN", "dS", "omega")], [0.0625, 0.1, 0.625])
+            li["Dn"] = -0.25
+            row = write()
+            self.assertEqual((row["dN"], row["omega"]), ("-0.0125", "NA"))
+            li.update(Dn=1, Ds=0)
+            self.assertEqual(write()["omega"], "NA")
+            spec["ds_denom"] = 0
+            self.assertEqual(write()["dS"], "NA")
+            for value in (None, float("inf"), "1", True):
+                li["Dn"] = value
+                with self.assertRaisesRegex(ValueError, "invalid descent value Dn"):
+                    write()
+            del li["Dn"]
+            with self.assertRaisesRegex(ValueError, "invalid descent value Dn"):
+                write()
+            params["divergence_state"] = False
+            with self.assertRaisesRegex(ValueError, "divergence-state"):
+                write()
+
     def test_eidos_float(self):
         for x, s in ((0.24, "0.24"), (1 / 3, "0.333333"), (1e-7, "1.0e-07"), (1.0, "1.0"), (0.0, "0.0"),
                      (123456789.0 / 7, "1.76367e+07"), (1e-5 / 3, "3.33333e-06")):
@@ -303,13 +349,60 @@ class testOutputStep(unittest.TestCase):
 @unittest.skipIf(real_slimmer() is None, "slimmer 1.7.0 or later not found (set SLIMMER)")
 class testRealSlimmer(unittest.TestCase):
 
+    def test_descent_across_splits(self):
+        if engineRunner.slimmer_version(real_slimmer()) < engineRunner.MIN_SLIMMER_VERSION_DESCENT:
+            self.skipTest("SLiMmer 1.8.0 required")
+        for method, extra in (("both", ["-d", "d.yaml"]), ("descent", ["-N"]), ("descent", ["-N", "-c"])):
+            with self.subTest(method=method, extra=extra), tempfile.TemporaryDirectory() as tmp:
+                res = run_slimtree(tmp, ["--dnds_method", method, "-n", "40", "-b", "4", "-g", "40",
+                                         "-v", "0.003", "--jobs", "2"] + extra, real_slimmer())
+                self.assertEqual(res.returncode, 0, res.stderr)
+                specs = specs_of(tmp)
+                self.assertEqual(len(specs), 7)
+                rows = {}
+                for pop, spec in specs.items():
+                    cmd = spec["command"]
+                    self.assertIn("--divergence-state", cmd)
+                    self.assertEqual(cmd.count("--count-codons"), 1)
+                    self.assertEqual("--takeover-log" in cmd, method == "both" or "-c" in extra)
+                    prefix = os.path.join(spec["selection_dir"], spec["clade_name"])
+                    self.assertEqual(os.path.exists(prefix + "_dNdS.txt"), method == "both")
+                    if "-c" in extra:
+                        self.assertTrue(os.path.exists(os.path.join(spec["subs_dir"], spec["clade_name"] + "_num_subs.txt")))
+                    with open(spec["params_file"]) as f:
+                        li = json.load(f)["lineage_info"][0]
+                    with open(prefix + "_descent_dNdS.tsv") as f:
+                        row = next(csv.DictReader(f, delimiter="\t"))
+                    rows[pop] = row
+                    for key in ("Dn", "Ds", "Dn_start", "Ds_start"):
+                        self.assertEqual(float(row[key]), li[key])
+                    self.assertEqual((float(row["N_sites"]), float(row["S_sites"])), (spec["dn_denom"], spec["ds_denom"]))
+                    if method == "both":
+                        with open(prefix + "_dNdS.txt") as f:
+                            for field, denom in (("Tn", "N_sites"), ("Ts", "S_sites")):
+                                parts = f.readline().split()
+                                self.assertEqual((int(parts[1]), parts[3]), (li[field], row[denom]))
+                    if spec["parent_pop_name"] is None:
+                        self.assertEqual(int(row["generations"]), 0)
+                        self.assertEqual((li["Dn"], li["Ds"], row["omega"]), (0, 0, "NA"))
+                        self.assertGreater(li["Dn_start"] + li["Ds_start"], 0)
+                for pop, spec in specs.items():
+                    parent = spec["parent_pop_name"]
+                    if parent is not None:
+                        for name in ("Dn", "Ds"):
+                            start = name + "_start"
+                            self.assertAlmostEqual(float(rows[pop][start]),
+                                                   float(rows[parent][start]) + float(rows[parent][name]), places=6)
+
     def test_small_tree(self):
         #A small tree with many takeovers: the run completes, the log replays onto the saved fixed sequence (checked by
         #the output step), and SLiMmer's own Tn and Ts equal the dN/dS counts SLiM-Tree writes from the log
         tmp = tempfile.mkdtemp()
         try:
             workdir = os.path.join(tmp, "run")
-            res = run_slimtree(workdir, ["-n", "40", "-b", "5", "-g", "40", "-v", "5e-3", "-c", "-S", "-k", "5",
+            #With 40 codons the random total often falls below the 20-event coverage check.
+            #Use a longer sequence and keep the same threshold and per-branch equality checks.
+            res = run_slimtree(workdir, ["-n", "40", "-b", "5", "-g", "160", "-v", "5e-3", "-c", "-S", "-k", "5",
                                          "-d", "d.yaml"], real_slimmer())
             self.assertEqual(res.returncode, 0, res.stderr)
             total = 0

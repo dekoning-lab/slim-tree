@@ -98,6 +98,9 @@ optional arguments:
   -P, --polymorphisms           record polymorphic sites at each branch end
   -S, --calculate_selection     compute dN/dS by counting synonymous and non-synonymous
                                 fixed substitutions
+  --dnds_method {takeover,descent,both}
+                                enable -S and choose counts (default takeover)
+                                descent and both require --engine slimmer, version 1.8.0+
   -hpc, --high_performance_computing
                                 generate Slurm job scripts instead of running locally
   -p PARTITION                  Slurm partition name (required with -hpc)
@@ -126,7 +129,7 @@ A branch of length T runs T generations (ticks for non-WF models), in local and 
 
 **Root burn-in and branch counts.** During the root burn-in, both engines update the last recorded fixed base at each nucleotide site. The branch outputs from `-c` and `-S` exclude all observations through the final burn-in generation (tick for non-WF). A root that only equilibrates the population therefore reports zero. Its daughters inherit the final fixed sequence and count from their first generation. Earlier versions included the root burn-in in that root's files. When pooling old files, inspect the root separately.
 
-**What `-S` counts.** Both engines record nucleotide takeovers at the counted coding sites. Each changed nucleotide receives its classification from the amino acids of the fixed codon before and after the check. Endpoints involving a stop are skipped. For example, if AAA (Lys) becomes GAG (Glu) in a single check, both nucleotide differences are counted as nonsynonymous. If the intermediate codon GAA or AAG is observed at a separate check, the two counts are one nonsynonymous and one synonymous. The two endpoint sequences alone do not give the mutational history. The run's parameters YAML records the count method, classification and burn-in policy; the branch count files retain their existing format. `--engine slimmer -S` uses the takeover log. Standalone SLiMmer's `--divergence` estimates population-mean mutation counts along nucleotide lines of descent and its ancestry counters are not carried in the saved branch populations.
+**What `-S` counts by default.** Both engines record nucleotide takeovers at the counted coding sites. Each changed nucleotide receives its classification from the amino acids of the fixed codon before and after the check. Endpoints involving a stop are skipped. For example, if AAA (Lys) becomes GAG (Glu) in a single check, both nucleotide differences are counted as nonsynonymous. If the intermediate codon GAA or AAG is observed at a separate check, the two counts are one nonsynonymous and one synonymous. The two endpoint sequences alone do not give the mutational history. The run's parameters YAML records the count method, classification and burn-in policy; the branch count files retain their existing format. `--engine slimmer -S` uses the takeover log. Use [`--dnds_method both`](#counting-along-lines-of-descent) to compare this with mutation counts along lines of descent on the same simulated tree.
 
 **Change from earlier versions.** Local mode founded a daughter with `addSubpopSplit`, which first draws its founders from the parent as clones and then breeds them with equal fitness: one generation more drift at every split than HPC mode. HPC mode did not check a branch's last generation for takeovers, so a takeover there was lost on a tip and counted by each child of an internal node.
 
@@ -233,20 +236,51 @@ B:
 
 ## dN/dS output (`-S`)
 
-With `-S`, each branch gets a file in `selectionCalculationOutput/` with its dN, dS and the amino-acid changes that fixed. dN and dS follow Goldman & Yang (1994, *MBE*): they are K_a and K_s, the numbers of nonsynonymous substitutions per nonsynonymous site and of synonymous substitutions per synonymous site. The substitutions are the ones that fixed in the simulation, and the numbers of sites come from the model.
+With `-S` alone or `--dnds_method takeover`, each branch gets a file in `selectionCalculationOutput/` with its dN, dS and the amino-acid changes that fixed. dN and dS follow Goldman & Yang (1994, *MBE*): they are K_a and K_s, the numbers of nonsynonymous substitutions per nonsynonymous site and of synonymous substitutions per synonymous site. The substitutions are the ones that fixed in the simulation, and the numbers of sites come from the model.
 
 - **Counts.** At every tick the script finds nucleotide sites whose fixed state has changed in the population, and classes each change as synonymous or nonsynonymous from the codon's fixed state before and after. Changes to or from a stop codon are not counted.
 - **Sites.** Each codon has three sites. They are split into synonymous and nonsynonymous sites in proportion to the mutational opportunity Σ π_i μ_ij for synonymous and for nonsynonymous single-nucleotide changes between sense codons, summed over the counted codons. π_i is a codon's frequency in its site's stationary distribution, as given in the input file, and μ_ij is the mutation rate. These proportions are Goldman & Yang's ρ_s^∞ and ρ_a^∞, so the numbers of sites per codon are 3ρ_s^∞ and 3ρ_a^∞.
 - **Counted codons.** Only codons strictly inside a gene are used. Each gene's start codon and terminal stop codon, and all non-coding codons, are left out of both the counts and the numbers of sites. With `-N` every codon is used.
-- **Branches.** On an HPC run, a branch with its own fitness profiles or mutation matrix gets its own numbers of sites.
+- **Branches.** With the SLiMmer engine or on an HPC run, a branch with its own fitness profiles or mutation matrix gets its own numbers of sites.
 
 Each file gives the count, the number of sites and their quotient, in the form `dS: 12 / 221.4 = 0.0542`. dN/dS is the quotient of the two values. It equals the mutation–selection dN/dS of Spielman & Wilke (2015, *MBE*), with observed counts in place of expected rates. dS and dN are distances, so they grow with branch length: when synonymous changes are neutral, dS is expected to be close to the mutation rate per site times the number of generations.
 
 The numbers of sites assume that codons are at the stationary distributions in the input file. That holds less well after a change of population size, on a branch after a profile shift, or with a mutation matrix (`-m`) that differs from the one implied by the stationary distributions.
 
+### Counting along lines of descent
+
+Use `--engine slimmer` with [SLiMmer 1.8.0 or later](https://github.com/dekoning-lab/SLiMmer/pull/13) for the two new modes. For example, on a tree in substitutions per site, run
+
+```bash
+slim-tree tree.nwk stationary_distributions.csv --engine slimmer \
+  -s --branch_calibration descent --dnds_method both
+```
+
+`--dnds_method` (also `--dnds-method`) enables `-S`. Both counters use the same counted codons and branch-specific site denominators. Files are written under `selectionCalculationOutput/`.
+
+| Method | Per-branch output | Measurement |
+|---|---|---|
+| `takeover` (default on both engines) | `<clade>_dNdS.txt` | Integer counts and fixed-codon changes |
+| `descent` | `<clade>_descent_dNdS.tsv` | Changes in mean mutation counts along nucleotide lines of descent |
+| `both` | Both files | One simulation per branch, with both counters active |
+
+SLiMmer classifies each mutation in the haplotype where it occurs and skips changes involving a stop. Counters follow their nucleotide through recombination. Each distinct haplotype carries a representative history. The version 3 state preserves these histories across splits, so variants segregating in the parent can contribute as their frequencies change in its descendants. Tracking histories costs memory and state-file space and may change the random draws. Use `both` for paired comparisons.
+
+Each TSV has a header and one row.
+
+- `clade` and `generations` identify the branch and its duration excluding burn-in.
+- `Dn_start` and `Ds_start` are the post-burn-in population means at the start. `Dn` and `Ds` are end minus start, weighted by haplotype copy count. A daughter starts at its parent's start plus its change. Root burn-in contributes zero to the root increment.
+- `N_sites` and `S_sites` are the same numbers of sites used for takeovers. `dN` and `dS` divide the corresponding changes by these denominators. Zero sites give `NA`. `omega` is dN/dS when dN is nonnegative and dS is positive, and `NA` otherwise.
+
+A short branch can have a negative increment when a common inherited history is lost. Keep these signed changes when pooling comparable replicates. Compute the ratio after pooling the components. A list of fixed codon changes applies only to takeovers.
+
+`--branch_calibration` controls the number of generations with `-s`. It is independent of the counter choice. `-c` always counts nucleotide takeovers, including with `--dnds_method descent`. `--takeover_every` affects only takeover checks.
+
+For a neutral comparison, run `SLIMMER=/path/to/slimmer python tests/wf_validation/check_descent.py --replicates 128` from the repository root. This holds the per-nucleotide mutation exposure Gμ at 0.6 on each branch and varies θ. Under `-N` and Jukes–Cantor mutation, all 64 codons can occur. Of 576 equally likely directed changes at equilibrium, 392 are sense-to-sense nonsynonymous and 134 are synonymous. For L codons the script compares raw counts with 3LGμ times 392/576 or 134/576. This accounts for skipped stops when testing absolute counts. It reports standard errors across independent trees.
+
 ## Simulation engines (`--engine`)
 
-By default (`--engine slim`) SLiM-Tree writes SLiM scripts and runs them in SLiM. With `--engine slimmer` it runs each branch of the tree with SLiMmer, a separate Wright–Fisher simulator for SLiM-Tree's model that stores the population as distinct sequences with counts, which makes large populations affordable. SLiMmer is not part of this repository; the engine needs SLiMmer 1.7.0 or later (1.7.1 or later for `--slimmer_start scaled`) on the `PATH` or given with `--slimmer`.
+By default (`--engine slim`) SLiM-Tree writes SLiM scripts and runs them in SLiM. With `--engine slimmer` it runs each branch of the tree with SLiMmer, a separate Wright–Fisher simulator for SLiM-Tree's model that stores the population as distinct sequences with counts, which makes large populations affordable. SLiMmer is not part of this repository; the engine needs SLiMmer 1.7.0 or later (1.7.1 or later for `--slimmer_start scaled`, 1.8.0 or later for descent counts) on the `PATH` or given with `--slimmer`.
 
 ```bash
 slim-tree my_tree.txt stationary_distributions.csv -n 10000 -c -S --engine slimmer --slimmer_start scaled --slimmer_start_N 2000 --jobs 4
@@ -279,7 +313,7 @@ Read the verdict under `burnin_auto` in `calibrate.params.json` before using the
 
 **How it runs.** Each branch is one SLiMmer process. The root starts from the ancestral sequence and runs the burn-in plus the root branch; every other branch loads its parent's population from the state file the parent saved, and runs `end − start` generations of its branch. At a split, the daughter's first generation is bred from the parent's last generation, drawn by fitness at the daughter's size, as in both SLiM modes (local scripts found the daughter by migration from the parent; HPC scripts load the parent and set the size). The fitness table is the one the SLiM scripts use (the fitted profiles, the neutral column and the two stop-model boundary columns), written to `slimmerRuns/fitness_table.csv` and used as given.
 
-**Output.** SLiM-Tree writes the usual files (`nuc_FASTA/`, `aa_FASTA/`, `substitutionCountingOutput/`, `selectionCalculationOutput/`, `polymorphicSites/`) in the same formats, from each branch's state file and its log of fixed changes. Substitutions are counted by the same rule as the SLiM scripts: a nucleotide site whose recorded fixed base differs from the base every copy carries, checked every generation (`--takeover_every` thins the checks). `slimmerRuns/` holds the inputs, one `.cmd` file per branch with its command and seed, SLiMmer's logs and the state files of the tips; the state files of internal branches are deleted once their children have run, unless `--keep_states`. The parameters file records the SLiMmer version and every command.
+**Output.** SLiM-Tree writes the usual files (`nuc_FASTA/`, `aa_FASTA/`, `substitutionCountingOutput/`, `selectionCalculationOutput/`, `polymorphicSites/`) in the same formats, from each branch's state file, parameter record and requested logs. By default substitutions are counted by the same rule as the SLiM scripts: a nucleotide site whose recorded fixed base differs from the base every copy carries, checked every generation (`--takeover_every` thins the checks). `slimmerRuns/` holds the inputs, one `.cmd` file per branch with its command and seed, SLiMmer's logs and the state files of the tips; the state files of internal branches are deleted once their children have run, unless `--keep_states`. The parameters file records the SLiMmer version and every command.
 
 **Options.**
 
